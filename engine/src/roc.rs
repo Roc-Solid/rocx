@@ -43,9 +43,9 @@
 //!   that may end the call is a body given to `hosted`, the one way for it to jump: only once the
 //!   body has returned, and so let go of what it held and of any borrow of the engine. The others
 //!   hold `entered()`'s guard, and always return.
-//! - **The app's entries.** Linked in, `roc_mount` and `roc_run` are the app's, as the glue
-//!   declares them. With `dynamic`, the two addresses `set_entries` was given are the
-//!   tests' stand-in's `roc_mount` and `roc_run`, of the glue's signatures.
+//! - **The app's entries.** The two addresses `set_entries` was given are the app's `roc_mount` and
+//!   `roc_run`, of the glue's signatures: in a browser, places in the table the app's wasm put them
+//!   in; in the engine's tests, the stand-in's.
 
 #[cfg(not(feature = "machine"))]
 use crate::abi;
@@ -57,6 +57,8 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 #[cfg(not(feature = "server"))]
 use core::ptr::NonNull;
+#[cfg(not(any(feature = "server", feature = "machine")))]
+use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use rocx_memory as memory;
 
 // ---- Memory ----
@@ -418,54 +420,41 @@ fn guarded<F: FnOnce() -> R, R>(call: F) -> Result<R, (Abort, Unwound)> {
     Ok(slot.out.take().expect("a call that returned has its result"))
 }
 
-// The app's two entry points: linked in (a browser's), or, with the `dynamic` feature, the engine's
-// tests' stand-in's (`set_entries`).
-#[cfg(feature = "dynamic")]
-static ENTRIES: std::sync::Mutex<Option<(usize, usize)>> = std::sync::Mutex::new(None);
+// The app's two entry points, `roc_mount` and `roc_run`, by their addresses (in a browser, their
+// places in the table the app's wasm shares with the engine's; in the tests, the stand-in's): 0 until
+// `set_entries`.
+#[cfg(not(any(feature = "server", feature = "machine")))]
+static ENTRIES: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
-/// The stand-in's `roc_mount` and `roc_run`.
-#[cfg(feature = "dynamic")]
+/// The app is in: its `roc_mount` and `roc_run`.
+#[cfg(not(any(feature = "server", feature = "machine")))]
 pub fn set_entries(mount: usize, run: usize) {
-    *ENTRIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((mount, run));
+    ENTRIES[0].store(mount, Relaxed);
+    ENTRIES[1].store(run, Relaxed);
 }
 
-#[cfg(feature = "dynamic")]
-fn entries() -> (usize, usize) {
-    match *ENTRIES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
-        Some(entries) => entries,
-        None => abort(Abort::Crash("rocx native: no app is loaded".into())),
+#[cfg(not(any(feature = "server", feature = "machine")))]
+fn entry(which: usize) -> usize {
+    match ENTRIES[which].load(Relaxed) {
+        0 => abort(Abort::Crash("rocx: no app is loaded".into())),
+        entry => entry,
     }
 }
 
 #[cfg(not(any(feature = "server", feature = "machine")))]
 fn call_mount() -> RocStr {
-    #[cfg(feature = "dynamic")]
-    {
-        // SAFETY: The app's entries: the address is the stand-in's `roc_mount`, of this type.
-        let mount: extern "C" fn() -> RocStr = unsafe { core::mem::transmute(entries().0) };
-        mount()
-    }
-    // SAFETY: The app's entries: the linked app's `roc_mount`; called inside `guarded` (`mount`).
-    #[cfg(not(feature = "dynamic"))]
-    unsafe {
-        abi::roc_mount()
-    }
+    // SAFETY: The app's entries: the address is the app's `roc_mount`, of this type; called inside
+    // `guarded` (`mount`).
+    let mount: extern "C" fn() -> RocStr = unsafe { core::mem::transmute(entry(0)) };
+    mount()
 }
 
 #[cfg(not(any(feature = "server", feature = "machine")))]
 fn call_run(callable: Callable) -> RocStr {
-    #[cfg(feature = "dynamic")]
-    {
-        // SAFETY: The app's entries: the address is the stand-in's `roc_run`, of this type.
-        let run: extern "C" fn(Callable) -> RocStr = unsafe { core::mem::transmute(entries().1) };
-        run(callable)
-    }
-    // SAFETY: The app's entries: the linked app's `roc_run`, given a box with a reference for it
-    // (`run` retains one); called inside `guarded`.
-    #[cfg(not(feature = "dynamic"))]
-    unsafe {
-        abi::roc_run(callable)
-    }
+    // SAFETY: The app's entries: the address is the app's `roc_run`, of this type, given a box with a
+    // reference for it (`run` retains one); called inside `guarded`.
+    let run: extern "C" fn(Callable) -> RocStr = unsafe { core::mem::transmute(entry(1)) };
+    run(callable)
 }
 
 /// The app's markup (`main!`'s), as JSON, its holes kept by the host.

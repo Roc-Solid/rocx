@@ -6,13 +6,16 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-rocx-split <module.wasm> --host <host.wasm> --out <dir> [options]
+rocx-split <module.wasm> --out <dir> [options]
+rocx-split --wanted <app.a> --out <app.o>
 
-Splits a linked wasm module, its relocations kept (wasm-ld --emit-relocs), into <dir>/app.wasm
+Splits an app's module, linked alone with its relocations kept, into <dir>/app.wasm
 (main), <dir>/chunk-<hash>.wasm and <dir>/pages.txt (line N: page N's chunks, then the <Lazy>
 parts it may show with theirs).
 
-  --host <host.wasm>   the host's object: its functions stay in main
+  --wanted <app.a>     the app's object in an archive of roc build's, its undefined functions made
+                       imports for the linker
+  --whole              one file, whatever its pages
   --names              each file keeps its functions' names
   --smallest <bytes>   a chunk estimated to compress to less is merged (2048)
   --most <count>       the most chunks a page loads besides main, and a part (3)
@@ -22,25 +25,23 @@ parts it may show with theirs).
 
 struct Args {
     module: PathBuf,
-    host: PathBuf,
     out: PathBuf,
-    find: pages::Finder,
+    find: Option<pages::Finder>,
     options: Options,
     report: bool,
 }
 
 fn args() -> Result<Args, String> {
     let mut module = None;
-    let mut host = None;
     let mut out = None;
-    let find: pages::Finder = pages::listed;
+    let mut find: Option<pages::Finder> = Some(pages::listed);
     let mut options = Options::default();
     let mut report = false;
     let mut given = std::env::args().skip(1);
     while let Some(arg) = given.next() {
         let mut value = || given.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
-            "--host" => host = Some(PathBuf::from(value()?)),
+            "--whole" => find = None,
             "--out" => out = Some(PathBuf::from(value()?)),
             "--names" => options.names = true,
             "--smallest" => {
@@ -56,11 +57,9 @@ fn args() -> Result<Args, String> {
             _ => module = Some(PathBuf::from(arg)),
         }
     }
-    match (module, host, out) {
-        (Some(module), Some(host), Some(out)) => {
-            Ok(Args { module, host, out, find, options, report })
-        }
-        _ => Err("a module, --host and --out are needed".to_string()),
+    match (module, out) {
+        (Some(module), Some(out)) => Ok(Args { module, out, find, options, report }),
+        _ => Err("a module and --out are needed".to_string()),
     }
 }
 
@@ -87,9 +86,8 @@ fn chunks_json(split: &Split) -> String {
 fn run(args: &Args) -> Result<(), String> {
     let read =
         |path: &Path| std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()));
-    let (module, host) = (read(&args.module)?, read(&args.host)?);
-    let split =
-        split(&module, &host, args.find, &args.options).map_err(|error| error.to_string())?;
+    let module = read(&args.module)?;
+    let split = split(&module, args.find, &args.options).map_err(|error| error.to_string())?;
     let write = |name: &str, bytes: &[u8]| {
         std::fs::write(args.out.join(name), bytes).map_err(|error| format!("{name}: {error}"))
     };
@@ -115,7 +113,28 @@ fn run(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// `--wanted`: the archive's object, for the linker.
+fn wanted(archive: &str, out: &str) -> Result<(), String> {
+    let archive = std::fs::read(archive).map_err(|error| format!("{archive}: {error}"))?;
+    let made = rocx_split::app::object(&archive).and_then(rocx_split::wasm::wanted);
+    std::fs::write(out, made.map_err(|error| error.to_string())?)
+        .map_err(|error| format!("{out}: {error}"))
+}
+
 fn main() -> ExitCode {
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    if let [option, archive, to, out] = &given[..]
+        && option == "--wanted"
+        && to == "--out"
+    {
+        return match wanted(archive, out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("rocx-split: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let args = match args() {
         Ok(args) => args,
         Err(message) => {

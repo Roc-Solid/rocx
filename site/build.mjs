@@ -33,14 +33,14 @@
 //   5. facts: what the wasm weighs, how long rendering a page takes in it; for the pages, in
 //      site/build/context.txt, which the server is started with
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { definitionsOf, findRouteFiles, routeTable } from "../rocx-cli/rocx.mjs";
 import { machine } from "./machine.mjs";
 import { Engine } from "../web/engine.js";
-import { browserProgram, buildApp, buildHost, buildWebHost, rocxBinary, start } from "../test/repo.mjs";
+import { browserProgram, buildApp, buildHost, buildWasm, rocxBinary, start, webEngine } from "../test/repo.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const site = join(root, "site");
@@ -192,26 +192,12 @@ function exclusive(what, act) {
 
 // ---- 3. The wasm ----
 
-/** How the browser's wasm is built: optimized for size, with lambda sets specialized. For this
- * site it is the smallest of the three, compressed, and about as fast as the others; `just site`
- * measures all three, and the browser platform's page shows them. Unlike the server's (D-064):
- * boxy, this site's wasm is 3.5% bigger with brotli and renders its charts page half as fast. */
-export const CLIENT_OPT = ["--opt=size", "--specialize=yes"];
-
-/** Builds `app` into `output`: beside it first, then moved into its place in one step, so a server
- * serving the one before (`just dev`) serves it whole until it serves the new one whole. */
-function wasm(app, output, opts) {
-	const building = `${output}.building`;
-	run(roc(), ["build", "--target=wasm32", ...opts, `--output=${building}`, app]);
-	renameSync(building, output);
-}
-
 /** The site's browser half as `rocx build` makes an app's (rocx-cli/Static.roc's `browser!`, by
- * `rocx internal`): its wasm (`CLIENT_OPT`) on a host with the engine's features the site's code
- * uses and no panic's message, and start.js with only what that wasm reaches. A dev build has the
- * default host (every feature, and panics' messages) and start.js whole. */
+ * `rocx internal`): its wasm (--opt=speed, cut by page), the engine's with the features the site's code
+ * uses and no panic's message, and start.js with only what those reach. A dev build has the engine whole
+ * (every feature, and panics' messages) and start.js whole. */
 function browserHalf() {
-	const ran = spawnSync(rocxBinary(), ["internal"], { input: JSON.stringify({ fn: "browser", args: [site, client, "size"] }), encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, ROC: roc() } });
+	const ran = spawnSync(rocxBinary(), ["internal"], { input: JSON.stringify({ fn: "browser", args: [site, client] }), encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, ROC: roc() } });
 	const answer = ran.status === 0 ? JSON.parse(ran.stdout) : null;
 	if (!answer || answer.error) throw new Error(`rocx site: the browser's half didn't build (${ran.status}):\n${answer?.error?.message ?? `${ran.stdout}${ran.stderr}`}`);
 }
@@ -259,17 +245,16 @@ export async function nativePage(url, path, headers = {}) {
  * server answered it), as the server would, with the answers it recorded, runs every component and
  * every hole outside its `<NoHydration>`s once. */
 async function measureClient(wasm, prefix, page, chunks = []) {
-	// D-158: the wasm is rocx-engine linked with the site, which renders no HTML in Node
-	// (runtime.js's renderToString was the parity check; the server's own render is now the
-	// engine's). Timed: the engine's render of the page from its answers, with no DOM.
-	// A wasm split by page (D-226) is main and the chunks the page loads (`chunks`, their bytes):
-	// what the page downloads is all of them, each compressed on its own, as a server sends them.
-	const files = [wasm, ...chunks];
+	// Timed: the engine's render of the page from its answers, with no DOM (what ships renders no HTML in
+	// Node). The files are the site's own wasm, the engine's it runs over (D-279) and, split by page
+	// (D-226), the chunks the page loads (`chunks`, their bytes): what the page downloads is all of them,
+	// each compressed on its own, as a server sends them.
+	const files = [wasm, readFileSync(engineWasm()), ...chunks];
 	const sum = (size) => files.reduce((total, file) => total + size(file), 0);
 	const loading = performance.now();
-	const [module, ...parts] = await Promise.all(files.map((file) => WebAssembly.compile(file)));
+	const [app, over, ...parts] = await Promise.all(files.map((file) => WebAssembly.compile(file)));
 	const compiled = performance.now() - loading;
-	const rendered = await Engine.renderTime(module, { path: page.path, answers: page.answers, page: page.page, chunks: parts });
+	const rendered = await Engine.renderTime(app, { over, path: page.path, answers: page.answers, page: page.page, chunks: parts });
 	return {
 		[`${prefix}bytes`]: kb(sum((file) => file.length)),
 		[`${prefix}gzip`]: kb(sum((file) => gzipSync(file, { level: 9 }).length)),
@@ -290,6 +275,7 @@ function split(main) {
 		client_pages: String(readFileSync(join(dir, "pages.txt"), "utf8").split("\n").length - 1),
 		client_chunks: String(chunks.length),
 		client_main_brotli: kb(brotli(main)),
+		client_engine_brotli: kb(brotli(readFileSync(engineWasm()))),
 		client_all_brotli: kb([main, ...chunks].reduce((total, file) => total + brotli(file), 0)),
 	};
 }
@@ -329,14 +315,9 @@ async function measure({ compare }) {
 	// doesn't keeps the last one it finds (marked as such on the page by its own date).
 	const saved = join(out, "facts.txt");
 	if (compare) {
-		// Built on the platform as it is, with its default host (every feature). rocx build's browser
-		// half (`browserHalf`) links a host of its own; web/platform/targets/wasm32/host.wasm is the
-		// playground's (`rocx site prepare` builds it), and this builds it again if its Rust changed
-		// since.
-		buildWebHost();
-		for (const [name, opts] of [["size", ["--opt=size"]], ["speed", ["--opt=speed"]]]) {
-			const path = join(out, `app-${name}.wasm`);
-			wasm(browserProgram(client), path, opts);
+		// The site's own wasm in one file, over the engine the site ships.
+		for (const name of ["size", "speed"]) {
+			const path = buildWasm(browserProgram(client), join(out, `app-${name}.wasm`), { opt: name });
 			Object.assign(facts, await measureClient(readFileSync(path), `${name}_`, page));
 		}
 		facts.compared = facts.built;
@@ -371,6 +352,9 @@ export const context = join(out, "context.txt");
  * beside it (served at /rocx/). */
 export const clientStatic = join(client, "static");
 export const appWasm = join(clientStatic, "rocx", "app.wasm");
+/** The engine's wasm beside it (D-279), as the build named it: `engine-<hash>.wasm`, or a dev build's
+ * `engine.wasm`. */
+export const engineWasm = () => join(dirname(appWasm), readdirSync(dirname(appWasm)).find((name) => /^engine-[0-9a-f]{16}\.wasm$/.test(name)) ?? "engine.wasm");
 
 /** How the site's server is started: what it serves besides what Roc answers. */
 export function serverFlags({ dev = false, databaseUrl } = {}) {
@@ -413,11 +397,11 @@ async function buildUnlocked({ log, compare, dev }) {
 	prepare({ dev });
 	mkdirSync(out, { recursive: true });
 	if (dev) {
-		buildWebHost();
-		wasm(browserProgram(client), appWasm, ["--opt=dev"]);
-		// One file: the chunks and the manifest the site's own build left there (D-226) go, so the
-		// server names no chunks for it.
-		for (const name of readdirSync(dirname(appWasm))) if (name === "pages.txt" || /^chunk-[0-9a-f]{16}\.wasm$/.test(name)) rmSync(join(dirname(appWasm), name));
+		buildWasm(browserProgram(client), appWasm, { opt: "dev" });
+		cpSync(webEngine(), join(dirname(appWasm), "engine.wasm"));
+		// One file over the whole engine: the chunks, the manifest and the engine the site's own build left
+		// there (D-226, D-279) go, so the server names none of them.
+		for (const name of readdirSync(dirname(appWasm))) if (name === "pages.txt" || /^(chunk|engine)-[0-9a-f]{16}\.wasm$/.test(name)) rmSync(join(dirname(appWasm), name));
 	} else browserHalf();
 	buildHost();
 	// Optimized, with boxy lowering, as every app's server (D-064).

@@ -361,6 +361,7 @@ pub async fn serve(
     }
     set_version(&config);
     set_manifest(&config);
+    set_engine(&config);
     let config = Arc::new(config);
     let graceful = GracefulShutdown::new();
     loop {
@@ -814,13 +815,40 @@ pub fn names_tag(given: &str, etag: &str) -> bool {
 
 /// What a page loads to start (D-148): start.js (the engine's page side and the bootstrap, D-158)
 /// and the app's wasm, whose names are fixed (start.js asks for the wasm beside it, and a page's
-/// bootstrap names it).
-pub const BOOTSTRAP: [&str; 2] = ["/rocx/start.js", "/rocx/app.wasm"];
+/// bootstrap names it), and the engine's wasm where it isn't named by its bytes (`ENGINE`).
+pub const BOOTSTRAP: [&str; 3] = ["/rocx/start.js", "/rocx/app.wasm", "/rocx/engine.wasm"];
+
+/// The engine's wasm beside the app's (D-279), by its file's name, as the server found it when it
+/// started: a build's `engine-<hash>.wasm`, which a browser keeps for good, or `rocx dev`'s
+/// `engine.wasm`. A page's document asks for it early (rocx-engine's `server::render`).
+static ENGINE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// The engine's wasm (`ENGINE`), once `serve` has looked for it.
+pub fn engine() -> Option<&'static str> {
+    ENGINE.get().and_then(|name| name.as_deref())
+}
+
+/// Finds `ENGINE` among the files `config` serves; the first call's stays.
+pub fn set_engine(config: &Config) {
+    let _ = ENGINE.set(engine_among(config));
+}
+
+fn engine_among(config: &Config) -> Option<String> {
+    let beside = file_at(config, "/rocx/app.wasm")?;
+    let named = std::fs::read_dir(beside.parent()?)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with("engine-") && name.ends_with(".wasm"))
+        .find(|name| named_by_content(&format!("/rocx/{name}")));
+    named.or_else(|| file_at(config, "/rocx/engine.wasm").map(|_| "engine.wasm".to_string()))
+}
 
 /// This run's version of the page's own files (D-148): FNV-1a, 64 bits in 16 hex digits, over each of
 /// `BOOTSTRAP`'s paths and bytes as the server found them when it started; none under --dev, or
 /// with none of them. A page's bootstrap names start.js with it (`/rocx/start.js?v=<version>`, by
-/// rocx-engine's `server::render`), start.js asks for the other two with the same `?v=`, and a request with it is
+/// rocx-engine's `server::render`), start.js asks for the others with the same `?v=`, and a request with it is
 /// answered to be kept a year, as a file named by its content is: another build's files make another
 /// version, so a browser keeps them until a deploy and asks again after. A page from before a deploy
 /// asks with the old one and is answered today's files, not kept, as every file was before.
@@ -1583,7 +1611,8 @@ fn target(uri: &hyper::Uri) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Coding, copy_of, crc32, file_tag, is_copy_of, names_tag, plain_answered, version_of,
+        Coding, Config, copy_of, crc32, engine_among, file_tag, is_copy_of, names_tag,
+        plain_answered, version_of,
     };
 
     /// Plain HTTP to a server with TLS (D-241): this machine's own requests answered; a browser's,
@@ -1648,6 +1677,22 @@ mod tests {
             "the bytes moved from one file to the other"
         );
         assert_eq!(of(&[]), None, "no files: no version");
+    }
+
+    #[test]
+    fn a_builds_engine_is_found_by_its_name_and_rocx_devs_after_it() {
+        let dir = std::env::temp_dir().join(format!("rocx-engine-name-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("rocx")).unwrap();
+        let config = Config { statics: vec![dir.clone()], ..Config::parse(Vec::new()).unwrap() };
+        let put = |name: &str| std::fs::write(dir.join("rocx").join(name), b"").unwrap();
+        put("engine.wasm");
+        assert_eq!(engine_among(&config), None, "no app's wasm to run over it");
+        put("app.wasm");
+        put("engine-notes.wasm");
+        assert_eq!(engine_among(&config).as_deref(), Some("engine.wasm"));
+        put("engine-0123456789abcdef.wasm");
+        assert_eq!(engine_among(&config).as_deref(), Some("engine-0123456789abcdef.wasm"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

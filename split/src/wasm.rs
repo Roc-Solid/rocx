@@ -237,8 +237,11 @@ pub enum Unsupported {
     RelocationSymbol(RelocKind),
     /// A call into another file that isn't a `call` or a `return_call` (the byte before the field).
     Call(u8),
-    /// The table is imported, and a function needs a slot added to it.
-    ImportedTable,
+    /// The module isn't an app's as rocx links it (`crate::app`): its memory or its table is its own,
+    /// its stack pointer isn't its first global, or it has no `roc_mount` or `roc_run`.
+    App,
+    /// What an app runs over reaches into where the app is, or keeps its memory or its table to itself.
+    Engine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -506,16 +509,13 @@ pub struct Module<'a> {
     /// Each type's bytes, as written.
     pub types: Vec<&'a [u8]>,
     pub imports: Vec<Import<'a>>,
-    /// The import section's contents, as written.
-    pub imports_raw: &'a [u8],
     pub imported_functions: u32,
     pub imported_globals: u32,
     /// Whether the table and the memory are imports.
     pub imported_table: bool,
     pub imported_memory: bool,
     pub table: Limits,
-    /// The memory section's contents, as written (empty when the memory is imported).
-    pub memory_raw: &'a [u8],
+    pub memory: Limits,
     /// Every global: the imported ones first.
     pub globals: Vec<Global<'a>>,
     pub exports: Vec<Export<'a>>,
@@ -645,6 +645,57 @@ fn symbols<'a>(bytes: &'a [u8], range: Range<usize>) -> Result<Vec<Symbol<'a>>, 
     Ok(out)
 }
 
+/// `object` with its undefined functions wanted, not weak: Roc's compiler marks the platform's hosted
+/// functions weak, and a linker that has no definition of a weak function puts one that traps in its
+/// place, where the app is to import it (`crate::app`).
+pub fn wanted(object: &[u8]) -> Result<Vec<u8>, Error> {
+    const WEAK: u32 = 1;
+    const UNDEFINED: u32 = 0x10;
+    const EXPLICIT_NAME: u32 = 0x40;
+    let mut out = object.to_vec();
+    for section in sections(object)?.iter().filter(|each| each.id == 0 && each.name == "linking") {
+        let mut reader = Reader::new(object, section.range.clone());
+        reader.u32()?;
+        while !reader.done() {
+            let kind = reader.byte()?;
+            let size = reader.u32()? as usize;
+            let end = reader.at + size;
+            if kind == 8 {
+                let mut reader = Reader::new(object, reader.at..end);
+                for _ in 0..reader.u32()? {
+                    let kind = reader.byte()?;
+                    let at = reader.at;
+                    let flags = reader.u32()?;
+                    // The flags' first byte holds both bits, whatever the rest are.
+                    if kind == 0 && flags & UNDEFINED != 0 {
+                        out[at] &= !(WEAK as u8);
+                    }
+                    let named = flags & UNDEFINED == 0 || flags & EXPLICIT_NAME != 0;
+                    match kind {
+                        0 | 2 | 4 | 5 => {
+                            reader.u32()?;
+                            if named {
+                                reader.name()?;
+                            }
+                        }
+                        1 => {
+                            reader.name()?;
+                            if flags & UNDEFINED == 0 {
+                                reader.u32()?;
+                                reader.u64()?;
+                                reader.u64()?;
+                            }
+                        }
+                        _ => drop(reader.u32()?),
+                    }
+                }
+            }
+            reader.take(size)?;
+        }
+    }
+    Ok(out)
+}
+
 /// The names of a module's custom sections, in order.
 pub fn custom_sections(bytes: &[u8]) -> Result<Vec<&str>, Error> {
     Ok(sections(bytes)?
@@ -654,21 +705,6 @@ pub fn custom_sections(bytes: &[u8]) -> Result<Vec<&str>, Error> {
         .collect())
 }
 
-/// The names of the functions an object defines: the host's, which the planner never moves.
-pub fn defined_functions(object: &[u8]) -> Result<Vec<&str>, Error> {
-    let mut out = Vec::new();
-    for section in sections(object)? {
-        if section.id == 0 && section.name == "linking" {
-            for symbol in symbols(object, section.range.clone())? {
-                if let Symbol::Function { name: Some(name), defined: true, .. } = symbol {
-                    out.push(name);
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 impl<'a> Module<'a> {
     pub fn read(bytes: &'a [u8]) -> Result<Module<'a>, Error> {
         let all = sections(bytes)?;
@@ -676,13 +712,12 @@ impl<'a> Module<'a> {
             bytes,
             types: Vec::new(),
             imports: Vec::new(),
-            imports_raw: &[],
             imported_functions: 0,
             imported_globals: 0,
             imported_table: false,
             imported_memory: false,
             table: Limits { min: 0, max: None },
-            memory_raw: &[],
+            memory: Limits { min: 0, max: None },
             globals: Vec::new(),
             exports: Vec::new(),
             start: None,
@@ -721,7 +756,6 @@ impl<'a> Module<'a> {
                     }
                 }
                 2 => {
-                    module.imports_raw = &bytes[section.range.clone()];
                     for _ in 0..reader.u32()? {
                         let (from, field) = (reader.name()?, reader.name()?);
                         let kind = Kind::read(reader.byte()?)?;
@@ -740,7 +774,7 @@ impl<'a> Module<'a> {
                                 tables += 1;
                             }
                             Kind::Memory => {
-                                reader.limits()?;
+                                module.memory = reader.limits()?;
                                 module.imported_memory = true;
                                 memories += 1;
                             }
@@ -774,9 +808,8 @@ impl<'a> Module<'a> {
                     }
                 }
                 5 => {
-                    module.memory_raw = &bytes[section.range.clone()];
                     for _ in 0..reader.u32()? {
-                        reader.limits()?;
+                        module.memory = reader.limits()?;
                         memories += 1;
                     }
                 }

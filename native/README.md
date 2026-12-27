@@ -24,9 +24,9 @@ UIKit side. `spike/one-runtime/` has how that came about.
 ```
 native/phone-hello/routes/+page.rocx
    │ rocx build --client                       (the browser's copy: main.roc on web/platform)
-   ├─roc --target=wasm32 ──► app.wasm (with engine/) + start.js       the browser
-   └─roc --target=wasm32 ──► app.wasm (the app's Roc alone, with native/module)       a phone
-                                   │ run by an interpreter in
+   └─roc --target=wasm32 ──► app.wasm (the app's Roc alone, D-279)
+                                   │ over engine.wasm (engine/ for wasm32), by start.js: the browser
+                                   │ over native/module, run by an interpreter, a phone, in
                                    ▼
         lib/arm64-v8a/librocx.so (engine/ + native/core + native/android, Rust, for every app)
                                    │ JNI
@@ -200,8 +200,8 @@ http://localhost:<port>`). `rocx run --path /login` opens the app at a path, `--
 server than its build's, and `--device` says which phone.
 
 `rocx build --android` (`rocx-cli/Android.roc`, D-265; `rocx help build` lists its options) makes, in
-order, with its work in the app's `build/apk/`: the browser's copy (`rocx generate --client`); `roc build --target=wasm32` on the phones' platform
-(`app.wasm`, which goes to `assets/rocx/`, stored); `cargo build --release --target
+order, with its work in the app's `build/apk/`: the browser's copy (`rocx generate --client`); the app's module, as a browser's is built
+(`rocx-cli/AppWasm.roc`: `app.wasm`, which goes to `assets/rocx/`, stored); `cargo build --release --target
 aarch64-linux-android -p rocx-android` (`lib/arm64-v8a/librocx.so`, 16 KB pages, linked by the NDK's
 clang; the source files its panics name are written without the builder's home directory);
 the Kotlin as dex parts (below); `aapt2 link`, the dex files and the library zipped in (the
@@ -451,12 +451,17 @@ Since D-267 (2026-12-26) the app's Roc is a WebAssembly module on every phone, r
 under the native engine. Until then it was machine code, linked into the host (D-063).
 
 ```
-app.wasm: the app's Roc + native/module            librocx.so: the same for every app
-  its code, its memory (1 MiB of stack)              engine/ + native/core + the shell
+app.wasm: the app's Roc, over native/module        librocx.so: the same for every app
+  its code, in one memory (1 MiB of stack)           engine/ + native/core + the shell, native/module in it
         rocx_mount, rocx_run  ◄───────────────────  a page mounts, a computation or handler runs
         roc_signal_write, …   ───────────────────►  the engine's hosted functions
 ```
 
+- **Two modules, one file of the app's (D-279).** The host has `native/module` in it (`native/core/build.rs`
+  takes `native/module/target/half.wasm`, which `rocx self-build --host phone` links), instantiates it, makes
+  the room the app's module says it needs, and instantiates the app over it, as a page does over the
+  engine's wasm. So an app of one page has the same `app.wasm` in both; one of several pages has the same
+  format, but a phone's is the root with the table of the pages, in one file, and a browser's the paged one, cut.
 - **What crosses.** Numbers, Strs (copied, a call's own `take` giving back an answer's bytes) and boxes:
   a box stays in the module's memory and the engine holds its address. `native/bridge` reads
   `engine/src/hosted.rs` and writes the module's half and the host's; a function whose types it doesn't

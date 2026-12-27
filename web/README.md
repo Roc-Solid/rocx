@@ -65,9 +65,9 @@ Decision numbers (D-0xx) point into `DECISIONS.md`, which records why things are
 
 ```sh
 just setup        # the toolchain: the Roc fork, Zig, Rust (with its wasm32 target), Node. Once.
-just web-host     # host/ (the engine for wasm32) -> platform/targets/wasm32/host.wasm (the tests build it too)
+just web-host     # host/ (the engine for wasm32) -> platform/targets/wasm32/host.wasm and engine.wasm (the tests build them too)
 just test-web     # web/memory's cargo tests, then this platform's tests and the docs site's, in Chromium and Gecko
-(cd engine && cargo test --features dynamic && cargo test --features server)   # the engine's own
+(cd engine && cargo test --features std && cargo test --features server)   # the engine's own
 
 # One suite, or the tests whose name matches:
 node --test --test-concurrency=1 web/test/platform.test.mjs
@@ -80,21 +80,21 @@ node --test --test-concurrency=1 --test-name-pattern="a value read by parts" web
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Platform header | `platform/main.roc` | Says what an app provides (`main! : () => Html`, its root), what the platform exposes, and which Roc function each hosted symbol is (`"roc_fetch": Host.fetch!`, …). Gives the host two entry points: `roc_mount` (the root's markup, as JSON) and `roc_run` (run a kept box). Its targets: `wasm32` for the browser, and `arm64musl` and `arm64mac` archives for the phones (below). |
+| Platform header | `platform/main.roc` | Says what an app provides (`main! : () => Html`, its root), what the platform exposes, and which Roc function each hosted symbol is (`"roc_fetch": Host.fetch!`, …). Gives the host two entry points: `roc_mount` (the root's markup, as JSON) and `roc_run` (run a kept box). Its target, `wasm32`, is an archive of the app's object, which rocx links (`rocx-cli/AppWasm.roc`). |
 | Platform modules | `platform/*.roc` | What components are written with: `Html`, `Solid`, `Router`, `Endpoint`… ([the modules](#the-modules)). |
 | Host interface | `platform/Host.roc` | Every hosted function, each a call into the engine: signals, memos, rows, contexts, fetches, timers, submissions, navigation. Its `##` comments say what each does. |
 | Engine | `../engine/` | rocx-engine (D-158), the same crate on every target: every hosted function (`hosted.rs`), boxes, signals, memos and computations; what reads what; the flush; a document of its own (`dom.rs`) and the ops that change it; hydration's render; navigation, actions, submissions and channels (`nav.rs`, `live.rs`); what a form sends (`forms.rs`); events' dispatch; transitions' and glides' decisions; head tags; and its server mode (`server.rs`). What it can't do itself it asks of a `Platform` (`platform.rs`). |
-| Host | `host/` | rocx-engine built for wasm32 with no std (its `browser` feature), linked into the app's wasm, with the page as its `Platform` (`Page`, `host/src/lib.rs`): its `js_*` imports (a flush's batch, a request, a stream, a timer, the clock, history, focus, `Browser.call!`) and `rocx_*` exports (start, an event, an answer, a timer fired, a link's click, a submit, the document described for hydrating). Roc's memory is rocx-memory's, the next row's. `just web-host` builds it with cargo for wasm32 and makes the relocatable object Roc links (`zig wasm-ld -r`): `platform/targets/wasm32/host.wasm`. Its glue is the engine's, `engine/src/roc_platform_abi.rs` (`just glue`). Its `render` feature, in the tests' builds alone, adds the engine's server mode (`rocx_render`). |
+| Host | `host/` | rocx-engine built for wasm32 with no std (its `browser` feature), a wasm of its own that the app's runs over (D-279, [below](#what-an-app-ships)), with the page as its `Platform` (`Page`, `host/src/lib.rs`): its `js_*` imports (a flush's batch, a request, a stream, a timer, the clock, history, focus, `Browser.call!`) and `rocx_*` exports (start, an event, an answer, a timer fired, a link's click, a submit, the document described for hydrating). Roc's memory is rocx-memory's, the next row's. `just web-host` builds it with cargo for wasm32 and makes one relocatable object (`zig wasm-ld -r`), `platform/targets/wasm32/host.wasm`, and from it the engine with everything it can do, `engine.wasm` beside it. Its glue is the engine's, `engine/src/roc_platform_abi.rs` (`just glue`). Its `render` feature, in the tests' builds alone, adds the engine's server mode (`rocx_render`). |
 | Memory | `memory/` | rocx-memory (D-091), a Rust crate with no std that the engine uses in the browser and on a phone: the allocator (`memory/src/brk.rs`: slots of four sizes to each doubling, carved from pages the sizes share, a freed one kept on its size's list as Zig's allocator for wasm keeps them, D-206), and each run's allocations noted, so a run that unwinds can be freed (`memory/src/lib.rs`; [Waiting](#waiting-reads-that-arent-in-yet)). The server keeps its own lists per call. `just test-web` runs its `cargo test`. |
 | Page side | `engine.js` | What only a browser can do, and nothing that decides: applies each batch of ops to the DOM; hydrates by claiming the server's nodes for the engine's; listens for events and passes them in (the engine answers at once whether a handler took the default); fetches, reads event streams, runs timers, keeps history, scroll and focus; plays transitions, glides and View Transitions; drags by touch; the document cache and prefetch; tells the observer. About 3,000 lines. |
-| Bootstrap | `start.js` | The script the server puts before `</body>`. `rocx build` writes `engine.js` and it into one file, `/rocx/start.js`, which loads `app.wasm` from beside itself and hydrates the document. |
+| Bootstrap | `start.js` | The script the server puts before `</body>`. `rocx build` writes `engine.js` and it into one file, `/rocx/start.js`, which loads `app.wasm` and the engine's wasm from beside itself and hydrates the document. |
 | Tests | `test/` | Two test apps (`test/app`, `test/nav`), a scripted server (`serve.mjs`), a browser driver (`browser.mjs`) and two suites ([Tests](#tests)). |
 
 ### How a page comes alive
 
 `ARCHITECTURE.md`'s ["A page's life in the browser"](../ARCHITECTURE.md#a-pages-life-in-the-browser)
 tells it: load, mount, hydrate, use, forms, navigate and live; its "A request on the server" tells
-the render before them, and "The build and what it makes" the copy the browser runs. Two things only the page side knows: `start.js` calls `Engine.load(wasm, { base })` with the
+the render before them, and "The build and what it makes" the copy the browser runs. Two things only the page side knows: `start.js` calls `Engine.load(wasm, { over, base })` (`over`: the engine's wasm) with the
 directory above itself as the base, so a site served under a path works (at
 `example.github.io/rocx/`, `start.js` is `/rocx/rocx/start.js` and the base is `/rocx/`); and once
 the document is hydrated it dispatches `rocx:ready` on the document, with `{ runtime, ms }`
@@ -124,13 +124,25 @@ the server platform answers every endpoint, the GETs a page reads among them.
 
 ### What an app ships
 
-A page loads two files of rocx's beside the app's stylesheet: `/rocx/start.js` (engine.js and the
-bootstrap in one file) and `/rocx/app.wasm` (the app's Roc linked with the engine). The server names
-both with its version of them (`?v=`, D-148), so a browser keeps them a year. `rocx build`
-(`dist/`, `--image` and `--static` alike) minifies start.js (D-075) and builds the wasm
-`--opt=size`; `rocx dev` and the tests use them as written.
+A page loads three files of rocx's beside the app's stylesheet: `/rocx/start.js` (engine.js and the
+bootstrap in one file), `/rocx/app.wasm` (the app's Roc) and `/rocx/engine-<hash>.wasm` (the engine it
+runs over, D-279). The server names the first two with its version of them (`?v=`, D-148), and the third
+is named by its bytes, so a browser keeps all three a year, and the engine across the app's deploys, until
+the app uses something of it that it didn't or rocx changes. `rocx build`
+(`dist/`, `--image` and `--static` alike) minifies start.js (D-075) and builds the app's wasm
+`--opt=speed`; `rocx dev` and the tests use start.js and the engine as written (`/rocx/engine.wasm`, with
+everything it can do).
 
-Both are made with only what the app uses (D-087's way, on the engine since D-158;
+**The two modules** share one memory, one table and one stack, the engine's. The app's wasm imports them and
+the functions it calls (Roc's own `roc_alloc` and the hosted ones: a direct call, with no JavaScript
+between). Its data is at 2 MiB and its functions from the table's place 4,096, above anything of the
+engine's (`split/src/app.rs`; the build fails if an engine outgrows that), and its section `rocx.app` says
+how many pages and places it needs, and where its two entries are. `Engine.load` instantiates the engine,
+grows its memory and table before anything of it runs (its allocator takes the memory after what is there),
+instantiates the app, and tells the engine the entries (`rocx_entries`). A phone does the same with its own
+module in the engine's place ([Phones](#phones-native)).
+
+The engine and start.js are made with only what the app uses (D-087's way, on the engine since D-158;
 `rocx-cli/Static.roc`'s `browser!`):
 
 - **The engine's features.** Nine parts of the engine are cargo features (`engine/Cargo.toml`, passed
@@ -142,18 +154,19 @@ Both are made with only what the app uses (D-087's way, on the engine since D-15
   `Static.features!` reads the browser's copy of the app's code and its packages' folders for the
   words each is written with (`Html.transition`, `subscribe!`, a `"form"`, more than one page…), and
   `Hosts.web_host_for!` builds `web/host` with those alone, once per set of features
-  (`web/host/target/features/<set>/`), the browser build taking it in place of web/platform's
-  (`roc build --replace-dep`). Without a feature the engine's calls for it do nothing, and the first
+  (`web/host/target/features/<set>/`). Without a feature the engine's calls for it do nothing, and the first
   an app makes says on the console that its build left it out (a word `features!` missed shows at
   once). Without `nav` a browser loads each page; without `forms` it sends each form itself.
+- **The engine's functions**: its wasm is linked for the app (`AppWasm.engine!`), keeping what the app's
+  wasm imports and the page calls, and what those reach.
 - **What only a phone does** is never in a browser's wasm (web/host's `browser` feature:
   `crate::BROWSER`): the default actions after an event's handlers, the page and element halves'
   hooks, the stylesheets and regions a phone reads from a page's document.
-- **A panic's message** (web/host's `messages`) is in the default host only (`rocx dev`, the tests):
+- **A panic's message** (web/host's `messages`) is in the default engine only (`rocx dev`, the tests):
   a release build says the engine panicked and traps, as reading the message keeps every panic's
   formatting in the wasm.
 - **start.js, shaken** (`rocx-cli/Shake.roc`), then minified: the entries of `Engine.imports` the
-  wasm doesn't import go (its import section says which; a host without `live` imports no
+  engine's wasm doesn't import go (its import section says which; a host without `live` imports no
   `js_stream`), then every member of `Engine` no kept code names (`.name`), starting from what is
   outside the class, the constructor, the fields, the imports kept and what `start.js`, the tests
   and pages' scripts call (`Shake.kept`); and a line tagged with a feature (`… //#nav`) goes where
@@ -1188,11 +1201,11 @@ are JSON's own instead: `Try(a, [Null])` is a value that may be `null`, and a re
 ### Rendering as a server would
 
 The server renders with the engine's server mode (`engine/src/server.rs`, D-158). The tests render
-the same way in Node, with the same code: a test build of an app's wasm has web/host's `render`
-feature (built on a copy of web/platform beside it, `web/test/build/render-platform/`:
-`test/repo.mjs`'s `renderPlatform`), and engine.js's `renderToString` calls its `rocx_render`.
+the same way in Node, with the same code: the app's wasm over an engine built with web/host's `render`
+feature (`test/repo.mjs`'s `webEngine({ render: true })`), whose `rocx_render` engine.js's
+`renderToString` calls.
 That is the server's writer, in wasm, so site/test and test/e2e compare the native server's pages
-with it byte for byte. An app's own build has no `render`. On a server, nothing waits:
+with it byte for byte. The engine an app ships has no `render`. On a server, nothing waits:
 
 - every hole runs once; no effect or timer runs, and no cleanup is kept;
 - an endpoint's read is answered from the answers given (`renderToString({ answers })`, a page's
@@ -1208,7 +1221,7 @@ A browser's paged root (D-226) has no table to find the page by, so its render i
 the server's document names: `renderToString({ page: Engine.pageOf(html) })`, which writes it on the
 bootstrap again (`data-page`). Where the wasm is split, its `chunks` too
 (`renderToString({ chunks: Engine.chunksOf(html) })`), and an engine loaded with the chunks' bytes
-(`Engine.load(main, { chunks: { bytes } })`) instantiates exactly those for the render: the render
+(`Engine.load(main, { over, chunks: { bytes } })`) instantiates exactly those for the render: the render
 check, which compares each page so rendered with the wasm in one file. Given a page's line of the
 manifest instead, it instantiates the chunks of the `<Lazy>` parts the page may show too (D-254). A
 server's half (a root with the table, which says the page's number itself) is given the split's
@@ -1216,7 +1229,7 @@ manifest instead (`renderToString({ manifest })`, its lines), and names the chun
 root said, as the server does from `rocx/pages.txt`: web/test/navigation.test.mjs serves its split
 build's documents so.
 
-`renderToString({ path, headers, answers, regions, scripts, version, page, chunks, manifest })`
+`renderToString({ path, headers, answers, regions, scripts, version, page, chunks, manifest, engineWasm })`
 returns `{ html, answers, status }` (`chunks` or `manifest`, not both). Markup with `<html>` at its
 top is rendered as the server platform answers a page (`server.rs`'s `document`):
 
@@ -1224,7 +1237,7 @@ top is rendered as the server platform answers a page (`server.rs`'s `document`)
 2. the `<Title>`'s `<title data-rocx>` and the `<Meta>`/`<Link>`/`<Style>` elements in `<head>`
    (below);
 3. at the end of `<head>`, after the page's stylesheets, a `<link data-rocx="preload" rel="preload"
-   as="fetch" crossorigin fetchpriority="low">` for `app.wasm` (with the run's version) and one for
+   as="fetch" crossorigin fetchpriority="low">` for the engine's wasm, one for `app.wasm` (with the run's version) and one for
    each chunk the page loads (D-228): the browser asks for the wasm as the document arrives, not
    once start.js has come and run, and start.js's fetches are handed those answers. Low priority, so
    the stylesheets come first and the first paint doesn't wait behind the wasm. The engine's
@@ -1429,10 +1442,10 @@ is `Generated/Root`. The paged root has no table of the app's pages:
   again).
 
 **Its wasm is split by page** (D-226), by `rocx build` (`rocx dev` builds it in one file). rocx
-links the app's wasm itself for that, with Zig's wasm-ld (a clone's Zig, or the `bin/zig` a release
+links an app's wasm itself, with Zig's wasm-ld (a clone's Zig, or the `bin/zig` a release
 carries), keeping the relocations its splitter reads:
 
-- `rocx/app.wasm` is main: the engine, and what every page reaches. Beside it are chunks,
+- `rocx/app.wasm` is main: what every page reaches. Beside it are chunks,
   `rocx/chunk-<16 hex digits>.wasm`, each the functions and data only some pages reach, named by its
   bytes (so a browser keeps it a year), and `rocx/pages.txt`, the manifest: line N is the chunks
   page N loads, at most three, then the `<Lazy>` parts it may show
@@ -2005,9 +2018,8 @@ patch.
 ## Phones (`native/`)
 
 The same platform runs on a phone (an experiment: `rocx dev --android`, and iOS on the simulator).
-rocx builds the app on a copy of it whose host is `native/module` and whose exports are that crate's
-(`rocx-cli/Hosts.roc`'s `phone_platform!`, D-267): a WebAssembly module of the app's Roc alone, which
-the phone's native host runs in an interpreter:
+The app's module is built as a browser's is (`AppWasm.roc`, D-279), and the phone's native host runs it in an
+interpreter (D-267), over a module of its own (`native/module`) in the place of the engine's wasm:
 
 - `engine/` (rocx-engine): the same hosted functions and engine as in the browser (D-158). A phone
   records no ops: it reads the engine's document itself.
@@ -2051,7 +2063,7 @@ Chromium and in Gecko) and on the phone's, step by step, against documents recor
 "Tests"); CI runs it.
 
 **`test/platform.test.mjs`** builds the test app (`test/app`, in rocx) several ways: the profile
-from the dev backend and optimized (`--opt=size`), mounted from nothing (`main.roc`), and each
+from the dev backend and optimized (`--opt=speed`), mounted from nothing (`main.roc`), and each
 `*_app.roc`, an app whose root is one of the `.rocx` files, as a test needs it. Most tests render a
 page as the server would, from the answers a scripted server gave, hydrate it strictly in a
 browser, then click and type. They cover loading and failures; control flow and rows; names markup

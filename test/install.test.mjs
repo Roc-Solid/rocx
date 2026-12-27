@@ -213,13 +213,13 @@ test("an app with no main.roc gets one that names the platform through its link"
 	assert.match(readFileSync(join(app, "main.roc"), "utf8"), /pf: platform "\.\/\.rocx\/server\/platform\/main\.roc"/);
 });
 
-test("rocx build with no linker (an older release's layout, no bin/zig): an app with several pages isn't built, and the build says what is missing, before it builds anything", { skip }, () => {
+test("rocx build with no linker (an older release's layout, no bin/zig): an app isn't built, and the build says what is missing, before it builds anything", { skip }, () => {
 	const older = "2026.11.24";
 	const unlinked = makeRelease(join(work, `rocx-${older}`), older, { linker: false });
 	const app = makeApp(join(work, "unlinked"), { to: unlinked, version: older, about: true });
 	const built = bare(join(unlinked, "bin", "rocx"), ["build", "."], { cwd: app });
 	assert.equal(built.code, 1, built.said);
-	assert.match(built.said, /the app's browser wasm can't be linked: this rocx has no linker \(.*bin\/zig isn't there\)\. A release of rocx has one beside its compiler, bin\/zig: install this version again/);
+	assert.match(built.said, /the app's wasm can't be linked: this rocx has no linker \(.*bin\/zig isn't there\)\. A release of rocx has one beside its compiler, bin\/zig: install this version again/);
 	assert.doesNotMatch(built.said, /server host|browser wasm ·/, "said before anything is built");
 	assert.ok(!existsSync(join(app, "dist")), "nothing built");
 });
@@ -234,7 +234,9 @@ test("rocx build: the server and what it serves, which starts and answers", { sk
 	assert.ok(existsSync(join(dist, "static", "rocx", "start.js")), "start.js is served");
 	// Each file that compresses has a gzip copy (D-225) and a brotli copy (D-229) beside it, and the
 	// build says what they save.
-	for (const file of ["app.wasm", "start.js"]) {
+	const engine = readdirSync(join(dist, "static", "rocx")).filter((file) => /^engine-[0-9a-f]{16}\.wasm$/.test(file));
+	assert.equal(engine.length, 1, "the engine's wasm, named by its bytes (D-279)");
+	for (const file of ["app.wasm", engine[0], "start.js"]) {
 		assert.ok(existsSync(join(dist, "static", "rocx", `${file}.gz`)), `${file}'s gzip copy`);
 		assert.ok(existsSync(join(dist, "static", "rocx", `${file}.br`)), `${file}'s brotli copy`);
 	}

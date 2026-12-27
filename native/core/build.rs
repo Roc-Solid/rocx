@@ -1,4 +1,4 @@
-// The way across to the app's module (native/bridge), and the fingerprint of the platform the module
+// The way across to the app's module (native/bridge), the host's half of an app, and the fingerprint of the platform the module
 // must be built for (`FINGERPRINT`): web/platform's header and its hosted functions (main.roc,
 // Host.roc) and the Roc compiler's version, as rocx dev computes it for each build
 // (rocx-cli/Dev.roc, `android_fingerprint!`): FNV-1a, 64 bits, in hex, of the three joined by NULs. A dev client refuses a module built for another.
@@ -14,6 +14,12 @@ fn main() {
             .unwrap_or_else(|why| panic!("{why}"));
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     std::fs::write(out.join("hosted.rs"), written).expect("hosted.rs written");
+    // The host's half of an app (native/module), which rocx links before it builds a host; none where
+    // cargo alone builds this crate, whose machine then runs no app.
+    let half = repo.join("native/module/target/half.wasm");
+    println!("cargo:rerun-if-changed={}", half.display());
+    std::fs::write(out.join("half.wasm"), std::fs::read(&half).unwrap_or_default())
+        .expect("half.wasm written");
     let platform = repo.join("web/platform");
     let read = |name: &str| {
         let path = platform.join(name);

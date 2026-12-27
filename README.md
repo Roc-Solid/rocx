@@ -378,13 +378,14 @@ or a stream, and its database, migrations, actors, log format, plugins and route
 `server/README.md` has every module's API, and the docs' [platform pages](https://roc-solid.github.io/platform)
 and [reference](https://roc-solid.github.io/platform/reference) cover each part.
 
-**The browser platform** (`web/`). The app's page is one wasm module: the app's Roc linked with
-rocx-engine (`engine/`, D-158), which keeps the graph of signals, memos and computations and a
-document of its own, so Roc's calls to it never leave the wasm. A small script, `web/engine.js`,
+**The browser platform** (`web/`). The app's page is two wasm modules in one memory: rocx-engine
+(`engine/`, D-158), which keeps the graph of signals, memos and computations and a
+document of its own, and the app's Roc, which calls it directly, with no JavaScript between (D-279). A
+browser keeps the engine's when the app is deployed again, and a phone runs the same `app.wasm`. A small script, `web/engine.js`,
 applies each change to the page, hydrates the server's HTML by claiming its nodes for the engine's,
 passes events in, and does what only a browser can (requests and streams, history, animations).
 `rocx build` cuts the module of an app with two or more pages by page (D-226): `app.wasm` keeps
-the engine and what every page uses, and a page loads beside it only the chunks with its own code
+what every page uses, and a page loads beside it only the chunks with its own code
 (`dist/static/rocx/chunk-<hash>.wasm`, at most three), so a first load doesn't grow with the app.
 `web/README.md` explains how.
 
@@ -520,21 +521,19 @@ just test
   versions and the install (an installed rocx's build split by page, and refused where the install
   has no linker), `rocx build --static` (a copy served as files and used in a browser) and
   `--image`, photos' copies (`enhanced:src`), a package's components copied into an app, stories,
-  styles, formatting, content, that no package is copied into an app by hand, that no refusal
-  of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188), and that rocx's
-  own link of a browser's wasm agrees with the compiler's (`test/link.test.mjs`, D-226: a
-  compiler pin bump that changes the link fails here).
+  styles, formatting, content, that no package is copied into an app by hand, and that no refusal
+  of a removed API has outlived its two releases (`test/retired.test.mjs`, D-188).
 - `roc test` runs every Roc module's `expect`s: rocx's own (`rocx-cli/main.roc`), the site's
   (`site/main.roc` imports the platform's modules, the pages and their components, the demos' rules,
   the highlighter) and each package's (`packages/<name>/main.roc`).
 - `web/test/platform.test.mjs` builds components on the browser platform, renders them in Node as
-  the server does (the engine's server mode, in a test build of the same wasm: web/host's `render`
+  the server does (the engine's server mode,: the same wasm over an engine built with web/host's `render`
   feature), then hydrates and uses them in a browser: signals, `if`, `match` and `.map` in holes,
   boundaries, contexts, documents, memory. `web/test/navigation.test.mjs` covers navigation in place, on each of an app's roots: the one with the route table, the paged one, and the paged one with its wasm split by page (D-226: the loader, and the render check).
   Before them, `cargo test` runs `web/memory`'s own tests (a run that unwinds freed, a box handed
   over still held).
 - `just test-engine` runs the engine's own Rust tests, with the features the phones and the server
-  build it with (`cargo test` in `engine/` with `--features dynamic`, then `dynamic,render` for the
+  build it with (`cargo test` in `engine/` with `--features std`, then `std,render` for the
   hydration tests, then `server`). Its behaviour is tested with no browser and no app
   (`engine/src/tests/`): a stand-in for the app's Roc, in Rust, sends the markup and calls the
   hosted functions as web/platform's Roc does, and each test mounts it as a phone or a browser does
@@ -549,7 +548,7 @@ just test
   (`cargo test` in `split/`, D-226: modules made for the tests, cut and run in Node where there is
   one: a page from main and its own chunk, calls between files, data moved at its address, the
   plan's proof, mounted trees' lists), and the phones' (`cargo test -p rocx-native --features
-  dynamic` in `native/`: the projection, CSS, layout). A host's library defines `main` for Roc, so
+  std` in `native/`: the projection, CSS, layout). A host's library defines `main` for Roc, so
   a test build leaves it out, and links with no app, as nothing the tests run calls into one.
 - `just lint-rust` checks first that every crate is formatted (`just fmt-rust --check`: rustfmt by
   `rustfmt.toml`, the glue left as `just glue` writes it), then runs clippy on every crate, as each

@@ -85,7 +85,11 @@ test("rocx build --static: every page as a file under the base, what a link or a
 	// it loads, which are files of the copy.
 	const chunks = files(copy).filter((file) => /^rocx\/chunk-[0-9a-f]{16}\.wasm$/.test(file));
 	assert.ok(chunks.length > 0, "the wasm is split: a chunk at least");
-	assert.deepEqual(files(copy).filter((file) => !copies.includes(file) && !chunks.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", "rocx/pages.txt", "rocx/start.js", "tags/roc/index.html"]);
+	// The engine's wasm it runs over, named by its bytes too (D-279), which each page's <head> asks for.
+	const engines = files(copy).filter((file) => /^rocx\/engine-[0-9a-f]{16}\.wasm$/.test(file));
+	assert.equal(engines.length, 1, "one engine");
+	assert.ok(readFileSync(join(copy, "index.html"), "utf8").includes(`<link data-rocx="preload" rel="preload" href="/base/${engines[0]}" as="fetch"`), "asked for by the page's <head>, with no version: its name is one");
+	assert.deepEqual(files(copy).filter((file) => !copies.includes(file) && !chunks.includes(file)), ["404.html", "about/index.html", "api/hello", "blog/first-post/index.html", "harbour.jpg", "index.html", "robots.txt", "rocx/app.wasm", ...engines, "rocx/pages.txt", "rocx/start.js", "tags/roc/index.html"]);
 	const manifest = readFileSync(join(copy, "rocx/pages.txt"), "utf8").split("\n").slice(0, -1);
 	for (const page of ["index.html", "about/index.html", "blog/first-post/index.html", "tags/roc/index.html"]) {
 		const tag = /<script type="module" data-rocx[^>]* data-page="(\d+)" data-chunks="([^"]*)"(?: data-parts="([^"]*)")? src="\/base\/rocx\/start\.js/.exec(readFileSync(join(copy, page), "utf8"));

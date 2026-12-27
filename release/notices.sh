@@ -2,7 +2,7 @@
 # NOTICES for a release of rocx, on stdout: the licenses of what its binaries are built from, past
 # the repository's own LICENSE. The Rust crates in the server's host, the CLI's and the phones' half
 # (D-277; each crate linked in for the targets a release has, with its license files; a text met
-# before is named, not repeated), Kotlin's library (an Android app's), Rust's standard library (its core and alloc in host.wasm too), musl and LLVM's
+# before is named, not repeated), Kotlin's library (an Android app's), Rust's standard library (its core and alloc in host.wasm and engine.wasm too), musl and LLVM's
 # libunwind (the Linux targets' C runtime), Zig (which compiles the hosts' C for Linux, and is in
 # each archive as bin/zig, the linker of an app's browser wasm), and the Roc
 # compiler (bin/roc: its LICENSE and legal_details, from the nightly the fork is of).
@@ -109,7 +109,7 @@ while read -r name version; do
 done < "$tmp/crates.sorted"
 
 rule "Rust's standard library"
-echo "Linked into the hosts (host.wasm: its core, alloc and compiler_builtins) and bin/rocx: MIT OR"
+echo "Linked into the hosts (host.wasm and engine.wasm: its core, alloc and compiler_builtins) and bin/rocx: MIT OR"
 echo "Apache-2.0, with parts under the licenses below"
 echo "(LLVM's libunwind: Apache-2.0 WITH LLVM-exception; Unicode's data: Unicode-3.0)."
 echo
@@ -133,7 +133,7 @@ lib_dir=$( (zig env 2>/dev/null || "${ZIG:-.tools/zig/zig}" env) | sed -n -e 's/
 if [ -n "$lib_dir" ] && [ -f "$lib_dir/libc/musl/COPYRIGHT" ]; then text "musl, COPYRIGHT" "$lib_dir/libc/musl/COPYRIGHT"; else miss "no musl COPYRIGHT (Zig's lib/libc/musl)"; fi
 
 rule "Zig"
-echo "Zig compiles the hosts' C for Linux, and its wasm-ld makes host.wasm from Rust's library for it."
+echo "Zig compiles the hosts' C for Linux, and its wasm-ld makes host.wasm and engine.wasm from Rust's library for it."
 echo "bin/zig is Zig itself, as its release has it for this target, the binary alone: rocx links an"
 echo "app's browser wasm with it (zig wasm-ld, which is LLVM's LLD: Apache-2.0 WITH LLVM-exception,"
 echo "above), keeping the relocations it cuts the wasm by page from (D-226):"

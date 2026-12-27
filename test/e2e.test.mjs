@@ -13,7 +13,7 @@ import { get as httpGet } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
-import { browserProgram, buildApp, buildHost, buildWebHost, hasRust, renderBuildFlags, roc as findRoc, rocxBinary, start, syncShared, zig } from "./repo.mjs";
+import { browserProgram, buildApp, buildHost, buildWasm, hasRust, roc as findRoc, rocxBinary, start, syncShared, webEngine, zig } from "./repo.mjs";
 import { eachEngine, launchEngine } from "../web/test/browser.mjs";
 import { until } from "../packages/testing/index.mjs";
 // D-158: the engine's page side.
@@ -337,13 +337,8 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal(program, join(client, "paged.roc"), "the browser's program is the paged root's");
 		assert.ok(existsSync(join(client, "main.roc")) && existsSync(join(client, "Generated", "Root.roc")) && existsSync(join(client, "Generated", "Paged.roc")), "both roots in the browser's copy");
 		assert.ok(!existsSync(join(dir, "Generated", "Paged.roc")) && !existsSync(join(dir, "paged.roc")), "the paged root is the browser's alone");
-		buildWebHost();
-		const wasm = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(client, "static", "rocx", "app.wasm")}`, program], { encoding: "utf8" });
-		assert.equal(wasm.status, 0, `${wasm.stdout}${wasm.stderr}`);
-		// The same half on the tests' platform (the host with its `render` feature: the engine's server
-		// mode), to render its pages in Node as the server does, below.
-		const rendering = spawnSync(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(dir, "build", "render.wasm")}`, ...renderBuildFlags(program), program], { encoding: "utf8" });
-		assert.equal(rendering.status, 0, `${rendering.stdout}${rendering.stderr}`);
+		buildWasm(program, join(client, "static", "rocx", "app.wasm"));
+		cpSync(webEngine(), join(client, "static", "rocx", "engine.wasm"));
 		buildHost();
 		buildApp(join(dir, "main.roc"), join(dir, "build", "server"), { opt: "speed" });
 		writeFileSync(join(dir, "build", "started.txt"), "e2e");
@@ -366,7 +361,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		const home = await get("/");
 		assert.equal(home.status, 200);
 		assert.equal(home.app, "e2e", "the app's default middleware ran");
-		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><link data-rocx="preload" rel="preload" href="\/rocx\/app\.wasm\?v=[0-9a-f]{16}" as="fetch" crossorigin fetchpriority="low"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" data-page="\d+" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the wasm preloaded after the stylesheet (D-228); the bootstrap with the build's id and the page's number");
+		assert.match(home.html, /^<!doctype html> <html lang="en"><head><meta charset="utf-8"> <title>Home<\/title> <link rel="stylesheet" href="\/rocx\/styles-[0-9a-f]{16}\.css"><link data-rocx="preload" rel="preload" href="\/rocx\/engine\.wasm\?v=[0-9a-f]{16}" as="fetch" crossorigin fetchpriority="low"><link data-rocx="preload" rel="preload" href="\/rocx\/app\.wasm\?v=[0-9a-f]{16}" as="fetch" crossorigin fetchpriority="low"><\/head> <body><nav>.*<span class="badge">e2e<\/span><\/nav> <main><!--errored--><!--show--><section class="home"><h1>Home<\/h1> <span class="badge">pure<\/span> <button class="count" type="button">Clicked <!--x-->1<!--\/x--><\/button> <button class="marked lit on" type="button" style="font-weight: 700; --level: 1">Marked<\/button> <!--nohydration--><aside class="note">Prose the browser never hydrates, with a <span class="badge">badge<\/span> in it\.<\/aside><!--\/nohydration--><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/<!--\/x--><\/footer><script type="application\/json" class="rocx-answers">\[\]<\/script><script type="module" data-rocx data-build="([0-9a-f]{8})" data-page="\d+" src="\/rocx\/start\.js\?v=[0-9a-f]{16}"><\/script><\/body><\/html>$/, "where it is, a hole that follows navigations (D-040); the page a level, a keyed part (<!--show-->) inside the root layout's <Errored>; a computed class beside class:names, a style beside a style:name, one attribute each (D-112); the wasm preloaded after the stylesheet (D-228); the bootstrap with the build's id and the page's number");
 		const generatedRoot = readFileSync(join(dir, "Generated", "Root.roc"), "utf8");
 		assert.equal(/^<!doctype html>.*data-build="([0-9a-f]{8})"/.exec(home.html)[1], /^\tbuild = "([0-9a-f]{8})"$/m.exec(generatedRoot)[1], "the build's id, as rocx build wrote it in Root");
 		// Which of the app's pages the document is (D-226): the number Root says for its route, which
@@ -449,7 +444,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		const version = /<script type="module" data-rocx(?: data-build="[0-9a-f]+")? data-page="\d+" src="\/rocx\/start\.js\?v=([0-9a-f]{16})"><\/script><\/body>/.exec(home.html)?.[1];
 		assert.ok(version, home.html.slice(-300));
 		for (const page of [post, local]) assert.ok(page.html.includes(`src="/rocx/start.js?v=${version}"`), "one version for every page");
-		for (const file of ["start.js", "app.wasm"]) {
+		for (const file of ["start.js", "app.wasm", "engine.wasm"]) {
 			const kept = await fetch(`${server.url}/rocx/${file}?v=${version}`);
 			assert.deepEqual([kept.status, kept.headers.get("cache-control")], [200, "public, max-age=31536000, immutable"], file);
 			assert.equal((await fetch(`${server.url}/rocx/${file}?v=0123456789abcdef`)).headers.get("cache-control"), null, `${file}, another version`);
@@ -549,15 +544,14 @@ describe("an app of components", { skip: appSkip }, () => {
 		// The same pages, rendered by the browser's half in Node, from the answers the native page
 		// recorded (nothing is answered that the page didn't record): byte for byte outside each
 		// <NoHydration>, and inside it the native page's own, which only the server renders.
-		// D-158: the browser's half on the tests' platform renders in the engine's server
-		// mode, the server's writer (runtime.js's renderer can't load the engine's wasm).
-		const runtime = await Engine.load(readFileSync(join(dir, "build", "render.wasm")));
+		// The same app.wasm over the tests' engine, which has the engine's server mode, the server's writer.
+		const runtime = await Engine.load(wasmBytes, { over: readFileSync(webEngine({ render: true })) });
 		for (const [path, headers, native, regions] of [["/", [], home, 1], ["/posts/hello", [], post, 0], ["/local", [], local, 0], ["/nope", [], missing, 0], ["/broken", [], broken, 0], ["/things/gone", [], gone, 0], ["/things/down", [], down, 0], ["/members", [["cookie", "member=Ada"]], member, 1], ["/__rocx/stories/Counter/at-ten", [], story, 0]]) {
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(native.html)[1]);
 			assert.equal(Engine.regionsOf(native.html).length, regions, `${path}'s <NoHydration>s`);
 			// The browser's half has no table of the app's pages (D-226): it renders the page the native
 			// document names (`data-page`), and writes the number as the server did.
-			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html), page: Engine.pageOf(native.html), chunks: Engine.chunksOf(native.html) }).html, native.html, path);
+			assert.equal(runtime.renderToString({ path, headers, answers, regions: Engine.regionsOf(native.html), version: Engine.versionOf(native.html), page: Engine.pageOf(native.html), chunks: Engine.chunksOf(native.html), engineWasm: Engine.engineOf(native.html) }).html, native.html, path);
 			assert.equal(runtime.status, native.status, `${path}'s <HttpStatusCode>`);
 		}
 	});
@@ -572,7 +566,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		});
 
 		test("each page hydrates strictly from what came with it, asking for nothing but start.js, the wasm and the stylesheet, all under /rocx/; a click is the app's; under --dev, the reload script is passed over", async () => {
-			const loads = ["/rocx/start.js", "/rocx/app.wasm", `/rocx/${sheet}`];
+			const loads = ["/rocx/start.js", "/rocx/app.wasm", "/rocx/engine.wasm", `/rocx/${sheet}`];
 			for (const [path, check] of [
 				["/", "document.querySelector('.home .badge').textContent === 'pure' && document.title === 'Home' && document.querySelector('.home .note').textContent === 'Prose the browser never hydrates, with a badge in it.'"],
 				["/posts/hello", "document.querySelector('.post h1').textContent === 'Post hello' && document.querySelector('.posts').dataset.slug === 'hello' && document.title === 'Post hello'"],

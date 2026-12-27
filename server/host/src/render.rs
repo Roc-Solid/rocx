@@ -116,6 +116,7 @@ pub fn render_page(page: roc::Page) -> Result<Rendered, Crash> {
     let around = Around {
         scripts: &scripts,
         version: crate::http::version(),
+        engine: crate::http::engine(),
         chunks: crate::http::chunks(),
     };
     let platform: Rc<dyn Platform> = Rc::new(Server);

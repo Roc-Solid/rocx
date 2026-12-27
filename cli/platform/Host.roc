@@ -74,9 +74,18 @@ Host := [].{
 	## descriptor, for whoever finds it held.
 	lock_note! : U64, Str => Try({}, Str)
 
-	## Cuts a linked browser wasm by page (`Wasm.split!`, D-226): the module's file, the host's
-	## object's, and the directory the files go to. A line of what was made, or why it wasn't.
-	split! : Str, Str, Str => Try(Str, Str)
+	## `Wasm.object!`: the archive's file, and the object's.
+	wasm_object! : Str, Str => Try({}, Str)
+
+	## `Wasm.app!`: the linked module's file, the directory the files go to, and whether it is cut by
+	## page. A line of what was made, or why it wasn't.
+	wasm_app! : Str, Str, Bool => Try(Str, Str)
+
+	## `Wasm.engine!`: the linked wasm's file, and the directory it goes to. Its name there.
+	wasm_engine! : Str, Str => Try(Str, Str)
+
+	## `Wasm.layout!`.
+	wasm_layout! : () => Str
 
 	## Renames a file or directory (atomically, on one file system).
 	rename! : Str, Str => Try({}, Str)

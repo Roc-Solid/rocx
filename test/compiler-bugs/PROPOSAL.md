@@ -84,11 +84,10 @@ that names a string of rocx's own), which serves the splitter and nothing else.
 cuts the module needs to know exactly which code and data refer to which, and the linked module no
 longer says.
 
-rocx gets it this way: a copy of the platform whose wasm32 output is `Archive` makes the compiler
-write the app's object instead of linking it, and rocx links that itself with the compiler's own
-arguments and `--emit-relocs`. So every release of rocx carries a linker (Zig's binary, for its
-`wasm-ld`: a third more to download), and rocx a copy of the compiler's link line, with a test
-that fails when the two drift (`test/link.test.mjs`).
+rocx gets it this way: its platform's wasm32 output is `Archive`, so the compiler writes the app's
+object instead of linking it, and rocx links that itself with `--emit-relocs`, over the engine's
+wasm, a module of its own (D-279). So every release of rocx carries a linker (Zig's binary, for its
+`wasm-ld`: a third more to download).
 
 **Asked.** A flag of `roc build` that passes `--emit-relocs` to the link, and leaves the
 optimizer's pass out with it (Binaryen doesn't keep relocations in step with the code it

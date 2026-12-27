@@ -63,8 +63,8 @@ pub struct Graph {
     pub refs: Vec<Ref>,
     /// Each node's targets, in order, each once.
     pub edges: Vec<Vec<u32>>,
-    /// What is main's whatever the pages are: the exports, the start function, the host's
-    /// functions, the functions no symbol names (the linker's own), and what data that is nobody's
+    /// What is main's whatever the pages are: the exports, the start function,
+    /// the functions no symbol names (the linker's own), and what data that is nobody's
     /// refers to.
     pub roots: Vec<u32>,
     /// How many relocated fields in code were read, each five bytes padded.
@@ -75,8 +75,7 @@ pub struct Graph {
 const PADDING: u32 = 16;
 
 impl Graph {
-    /// `host`: the names of the host's functions (`wasm::defined_functions` of its object).
-    pub fn of(module: &Module, host: &BTreeSet<&str>) -> Result<Graph, Error> {
+    pub fn of(module: &Module) -> Result<Graph, Error> {
         if !module.linked {
             return Err(Error::NoRelocations);
         }
@@ -283,17 +282,13 @@ impl Graph {
             }
         }
         roots.extend(module.start.and_then(own));
-        // A function is the host's if the host's object defines one of its names; one that no
-        // symbol names is the linker's own. Neither is ever moved.
+        // A function no symbol names is the linker's own, never moved.
         let mut named = vec![false; functions as usize];
         for symbol in &module.symbols {
-            if let Symbol::Function { index, name, defined: true } = symbol
+            if let Symbol::Function { index, defined: true, .. } = symbol
                 && let Some(node) = own(*index)
             {
                 named[node as usize] = true;
-                if name.is_some_and(|name| host.contains(name)) {
-                    roots.insert(node);
-                }
             }
         }
         roots.extend((0..functions).filter(|node| !named[*node as usize]));

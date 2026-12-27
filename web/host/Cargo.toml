@@ -3,13 +3,13 @@ name = "rocx-web-host"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The browser's host: rocx-engine (engine/) for wasm32, linked into an app's wasm, with the page as its platform (web/engine.js applies its document's changes and does what only a browser can)"
+description = "The browser's host: rocx-engine (engine/) for wasm32, the engine's wasm an app's runs over, with the page as its platform (web/engine.js applies its document's changes and does what only a browser can)"
 
 [lib]
 path = "src/lib.rs"
-# A static library, which `zig wasm-ld -r` makes the relocatable object Roc links an app's wasm
-# with (web/platform/targets/wasm32/host.wasm): Hosts.roc's web_host!, test/repo.mjs's
-# buildWebHost.
+# A static library, which `zig wasm-ld -r` makes one object (web/platform/targets/wasm32/host.wasm),
+# from which the engine's wasm is linked (engine.wasm there; a release's app gets its own, with what it
+# uses alone): Hosts.roc's web_host! and engine!.
 crate-type = ["staticlib"]
 
 [dependencies]
@@ -39,6 +39,9 @@ lazy = []
 # A panic's message and where it happened, on the console (the panic handler's): in the default host
 # (`rocx dev`'s, the tests'), not in an app's release build.
 messages = []
+# The app linked with the host into one wasm: the playground's alone (rocx-cli/Playground.roc), whose
+# compiler links in the page. Every other app is a wasm of its own over the engine's.
+whole = []
 # A page rendered as the server does, to HTML (the engine's server mode, `rocx_render`): for the
 # tests, which render the app's pages in Node with its wasm (web/engine.js's `renderToString`). Not
 # in an app's build: rocx build links the host without it.

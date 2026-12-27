@@ -35,7 +35,7 @@
 //!   the running computation with a jump back to its guard, as Roc's does: what the app's function
 //!   holds then is never dropped (a leak, in a test). Read first, then build.
 //!
-//! The tests are of a build of their own (`dynamic`: the app's entry points given at run time,
+//! The tests are of a build of their own (`std`: the app's entry points are the stand-in's,
 //! `roc::set_entries`); those of a server's render too (`render`: `hydration.rs`).
 
 mod app;

@@ -43,6 +43,19 @@ Shake := [].{
 		Str.join_with(whole.split_on("\n").keep_if(|line| !off.any(|mark| line.ends_with(mark))), "\n")
 	}
 
+	## How web/start.js asks for the engine's wasm: `rocx dev`'s, at one name for every build.
+	engine_asked : Str
+	engine_asked = "engine.wasm\${version}"
+
+	## The bootstrap for a build whose engine is named by its bytes, `engine-<hash>`: a browser keeps it
+	## for good, whatever the app's version is.
+	over : Str, Str -> Try(Str, [Unshaped])
+	over = |whole, engine|
+		match whole.split_on(Shake.engine_asked) {
+			[before, after] => Ok("${before}${engine}.wasm${after}")
+			_ => Err(Unshaped)
+		}
+
 	## The engine's page side without what the wasm, importing `imported`, never reaches, nor the
 	## lines of the features not in `used`; or why it can't be read.
 	runtime : Str, List(Str), List(Str) -> Try(Str, [Unshaped(Str)])
@@ -406,3 +419,6 @@ expect {
 }
 
 expect Shake.runtime("export class Engine {\n\tweird stuff here\n}", [], []) != Ok("")
+
+expect Shake.over("fetch(new URL(`engine.wasm\${version}`, here))", "engine-0f") == Ok("fetch(new URL(`engine-0f.wasm`, here))")
+expect Shake.over("fetch(\"app.wasm\")", "engine-0f").is_err()

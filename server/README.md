@@ -2303,10 +2303,10 @@ An app with routes is built to deploy with `rocx build [dir] [--out dist] [--tar
 which needs no Node: the browser's copy and its wasm, then the server's host when it changed and
 the app on it, optimized for speed (boxy, as above), into `dist/server`, with what it serves in
 `dist/static`. The wasm of an app with two or more pages is cut by page there (D-226):
-`dist/static/rocx/app.wasm` is main, beside it `chunk-<16 hex digits>.wasm` for the code only some
+`dist/static/rocx/app.wasm` is main (over the engine's, `engine-<16 hex digits>.wasm`, D-279), beside it `chunk-<16 hex digits>.wasm` for the code only some
 pages reach, and `pages.txt`, which the server reads as it starts (deploy the folder whole: a
 server started without the manifest names no chunks, and its pages can't run). `--opt speed|size|dev` (D-111) builds both programs at that level instead (the
-server's default is `speed`, the wasm's `size`); `rocx dev` builds both at `dev` unless its `--opt`
+default is `speed`); `rocx dev` builds both at `dev` unless its `--opt`
 says another. `rocx build --image` (D-099) writes the release as a container image itself, with no
 Dockerfile and no Docker (`<name>.tar`, for `docker load -i`), and `--static` (D-073) every page as
 files.
@@ -2369,10 +2369,11 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   `cache-control: no-store` under `--dev`. A file directly under `/rocx/` whose name ends in `-`
   and 16 hex digits before its extension is one rocx build named by its content (the app's
   stylesheet, `/rocx/styles-0123456789abcdef.css`, beside `start.js`; a chunk of the wasm,
-  `/rocx/chunk-0123456789abcdef.wasm`, D-226). Another content gets another
+  `/rocx/chunk-0123456789abcdef.wasm`, D-226; the engine's wasm, `/rocx/engine-0123456789abcdef.wasm`,
+  D-279, which a page's `<head>` asks for by that name). Another content gets another
   name, so it is answered with `cache-control: public, max-age=31536000, immutable` and the browser
   never asks again (D-040). What a page loads to start, `/rocx/start.js` (the engine's page side
-  in it, D-158) and `/rocx/app.wasm`, has fixed names: as it starts, the server hashes the two
+  in it, D-158) and `/rocx/app.wasm`, have fixed names: as it starts, the server hashes the two
   (FNV-1a, 64 bits, their paths and bytes) into the version each page's bootstrap names start.js
   with (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the wasm with the same `?v=`. A
   request for one of them with this run's version is answered as a file named by its content is,

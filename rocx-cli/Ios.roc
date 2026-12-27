@@ -72,8 +72,9 @@ Ios := [].{
 		wasm = Fs.join([given.work, "app.wasm"])
 		if !(asked.host_only and File.exists!(wasm)) {
 			Native.app!({ rocx: given.rocx, roc: given.roc, dir: asked.dir, client, stories: asked.stories, styled: given.styled })?
-			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: wasm }))?
+			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: given.work }))?
 		}
+		_ = Hosts.half!(given.rocx, Hosts.zig!(given.rocx))?
 		release = asked.opt != "dev"
 		Term.step!(
 			given.styled,

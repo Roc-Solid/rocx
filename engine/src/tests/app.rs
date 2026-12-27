@@ -9,7 +9,7 @@
 //! engine retains and releases them as it does an app's, and the capture goes when the last does.
 //!
 //! The app's two entry points (`mount`, `run`) are given to the engine at run time
-//! (`roc::set_entries`, the `dynamic` feature).
+//! (`roc::set_entries`).
 
 use crate::abi::{self, RocErasedCallable as Callable, RocHost, RocList, RocStr, RocStrRelease};
 use crate::hosted;

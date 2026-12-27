@@ -11,7 +11,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eachEngine, launchBrowser, withBuildLock } from "../../../packages/testing/index.mjs";
@@ -44,6 +44,7 @@ test("the static copy: both pages and the plugins' scripts, and nothing only a s
 	for (const file of ["index.html", "new/index.html", "games/index.html", "404.html", "rocx/start.js", "rocx/app.wasm", "rocx/plugins/storage/storage.js", "rocx/plugins/updates/updates.js"]) {
 		assert.ok(existsSync(join(host, "rack", file)), `${file} in the copy`);
 	}
+	assert.equal(readdirSync(join(host, "rack", "rocx")).filter((file) => /^engine-[0-9a-f]{16}\.wasm$/.test(file)).length, 1, "the engine's wasm in the copy");
 	assert.doesNotMatch(`${built.out}${built.err}`, /only a server answers|guarded|no page of/, "nothing left out");
 });
 

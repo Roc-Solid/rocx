@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Measures the example apps for the docs' examples page, into site/example-apps.json (committed): each
-// app's browser half (rocx generate --client, then its wasm with --opt=size, as `just examples` builds
-// it) raw, gzipped and brotli'd, the runtime every page loads beside it, and what the app is made of
+// app's browser half as `rocx build` ships it (its wasm, main and every chunk, and the engine's it runs
+// over: each file compressed alone, together) raw, gzipped and brotli'd, the runtime every page loads beside it, and what the app is made of
 // (its pages, endpoints, lines of Roc, expects, node tests, packages, whether it has Postgres). With
 // --bench, echo's server too: the build it ships (--opt=speed) under bombardier, each of its two
 // endpoints (POST /echo with a JSON string, POST /echo/json with an order that nests), as
@@ -23,7 +23,7 @@ import { cpus, loadavg, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { browserProgram, buildApp, buildWebHost, roc, rocxBinary } from "../test/repo.mjs";
+import { buildApp, roc, rocxBinary } from "../test/repo.mjs";
 import { machine } from "./machine.mjs";
 
 export const root = join(import.meta.dirname, "..");
@@ -106,15 +106,17 @@ export function anatomy(name) {
 	};
 }
 
-/** The example's browser half, built as `just examples` builds it, measured; null for an app of endpoints alone. */
+/** The example's browser half, built as `rocx build` and `just examples` build it, measured; null for an app of endpoints alone. */
 function browserHalf(name, rocx) {
 	const client = join(tmpdir(), "rocx-example-apps", name);
 	rmSync(client, { recursive: true, force: true });
 	run(rocx, ["generate", `examples/${name}`, "--client", client], { env: { ...process.env, ROC: roc() } });
 	if (!existsSync(join(client, "main.roc"))) return null;
-	const wasm = join(client, "static", "rocx", "app.wasm");
-	run(roc(), ["build", "--target=wasm32", "--opt=size", `--output=${wasm}`, browserProgram(client)]);
-	return sizes(readFileSync(wasm));
+	const answer = JSON.parse(run(rocx, ["internal"], { input: JSON.stringify({ fn: "browser", args: [join(root, "examples", name), client] }), env: { ...process.env, ROC: roc() } }));
+	if (answer.error) throw new Error(`${name}'s browser half didn't build:\n${answer.error.message}`);
+	const dir = join(client, "static", "rocx");
+	const files = readdirSync(dir).filter((file) => file.endsWith(".wasm")).map((file) => sizes(readFileSync(join(dir, file))));
+	return Object.fromEntries(Object.keys(files[0]).map((key) => [key, files.reduce((sum, file) => sum + file[key], 0)]));
 }
 
 /** The JavaScript an app's pages load: start.js, minified by rocx build, the engine's page side and
@@ -233,9 +235,6 @@ async function main(args) {
 	for (const name of wanted) if (!names.includes(name)) throw new Error(`no example ${name} (there are ${names.join(", ")})`);
 	const before = existsSync(factsFile) ? JSON.parse(readFileSync(factsFile, "utf8")) : { examples: [] };
 	const rocx = rocxBinary();
-	// An app's browser half links web/platform's host, which a fresh clone or worktree doesn't have
-	// until something builds it (as site/build.mjs does since 1940b0c).
-	if (!args.includes("--counts")) buildWebHost();
 	const examples = [];
 	for (const name of names) {
 		const kept = before.examples.find((e) => e.name === name);

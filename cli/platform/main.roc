@@ -4,7 +4,7 @@
 ## while a program waits (a file changed, a child ended, a signal) is an event, and `Events.next!`
 ## waits for the next one: a program that watches is one plain loop.
 ## The host is Rust (../host), on the C library alone, with rocx's splitter of a browser's wasm
-## in it (`Wasm.split!`: ../../split, a crate of rocx's own, D-226).
+## in it (`Wasm.app!`: ../../split, a crate of rocx's own, D-226).
 platform ""
 	requires {
 		main! : List(Str) => Try({}, [Exit(I32), ..])
@@ -49,11 +49,14 @@ platform ""
 		"roc_host_say": Host.say!,
 		"roc_host_sleep": Host.sleep!,
 		"roc_host_spawn": Host.spawn!,
-		"roc_host_split": Host.split!,
 		"roc_host_stdin": Host.stdin!,
 		"roc_host_stdin_line": Host.stdin_line!,
 		"roc_host_symlink": Host.symlink!,
 		"roc_host_talk": Host.talk!,
+		"roc_host_wasm_app": Host.wasm_app!,
+		"roc_host_wasm_engine": Host.wasm_engine!,
+		"roc_host_wasm_layout": Host.wasm_layout!,
+		"roc_host_wasm_object": Host.wasm_object!,
 		"roc_host_watch": Host.watch!,
 		"roc_host_write": Host.write!,
 		"roc_host_write_bytes": Host.write_bytes!,

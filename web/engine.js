@@ -253,26 +253,69 @@ export class Engine {
 	static RETRY = [250, 500, 1000, 1250];
 
 	/**
-	 * The app's wasm (a `Response`, its promise, or bytes), instantiated with the page as the engine's
-	 * platform. `base`: the site's path (`/rocx/` for a copy served there; `/` by default): the
+	 * An app, started: `source` is its wasm (a `Response`, its promise, or bytes), its Roc alone, and
+	 * `over` the engine's, which it runs over (`beside`), with the page as the engine's platform.
+	 * (Without `over`, `source` is the two linked into one: the playground's.) `base`: the site's path (`/rocx/` for a copy served there; `/` by default): the
 	 * engine's addresses are the app's own, made the site's here. `effects`: page functions for
 	 * `Browser.call!`, beside a plugin's on `window.rocxEffects`.
 	 */
-	static async load(source, { base = "/", effects = {}, asks = {}, chunks = null } = {}) {
+	static async load(source, { over = null, base = "/", effects = {}, asks = {}, chunks = null } = {}) {
 		const engine = new Engine({ base, effects, asks });
 		// A wasm split by page (D-226): the chunks this page loads are asked for at once, beside main.
 		let asked = [];
 		if (chunks) asked = engine.chunksAsked(chunks); //#split
-		const response = await source;
-		const imports = { env: engine.imports() };
-		const { instance, module } =
-			response instanceof Response && response.headers.get("content-type")?.startsWith("application/wasm")
-				? await WebAssembly.instantiateStreaming(response, imports)
-				: await WebAssembly.instantiate(response instanceof Response ? await response.arrayBuffer() : response, imports);
-		engine.ex = instance.exports;
-		engine.module = module;
+		const [app, module] = await Promise.all([Engine.compiled(source), over && Engine.compiled(over)]);
+		engine.module = module ?? app;
+		engine.ex = (await WebAssembly.instantiate(engine.module, { env: engine.imports() })).exports;
+		engine.main = engine.ex;
+		if (module) {
+			engine.app = app;
+			engine.beside((await WebAssembly.instantiate(app, engine.room(app))).exports);
+		}
 		await Promise.all(asked.map((name) => engine.chunk(name))); //#split
 		return engine;
+	}
+
+	/** A wasm's module: of a `Response`, compiled as it arrives where it says what it is, or bytes. */
+	static async compiled(source) {
+		const given = await source;
+		if (!(given instanceof Response)) return WebAssembly.compile(given);
+		if (!given.ok) throw new Error(`${given.url} was answered ${given.status}`);
+		return given.headers.get("content-type")?.startsWith("application/wasm") ? WebAssembly.compileStreaming(given) : WebAssembly.compile(await given.arrayBuffer());
+	}
+
+	/**
+	 * What an app's wasm is instantiated with (D-279): the engine's memory, table, stack and functions,
+	 * the first two grown to what the app says it needs (its section `rocx.app`: the memory's pages, the
+	 * table's places, the places of its two entries, each a LEB128 number). Before anything of the
+	 * engine's runs, whose allocator takes the memory after what is there.
+	 */
+	room(app) {
+		const said = WebAssembly.Module.customSections(app, "rocx.app")[0];
+		if (!said) throw new Error("rocx: the app's wasm isn't one this engine runs: another version of rocx built it");
+		const bytes = new Uint8Array(said);
+		const numbers = [0];
+		let shift = 0;
+		for (const byte of bytes) {
+			numbers[numbers.length - 1] += (byte & 127) * 2 ** shift;
+			shift += 7;
+			if (byte & 128) continue;
+			numbers.push(0);
+			shift = 0;
+		}
+		const [pages, places, mount, run] = numbers;
+		const { memory, __indirect_function_table: table } = this.ex;
+		memory.grow(Math.max(0, pages - memory.buffer.byteLength / 65536));
+		table.grow(Math.max(0, places - table.length));
+		this.entries = [mount, run];
+		return { env: this.ex };
+	}
+
+	/** The app is in, over the engine: its functions are in the table, and its chunks take what they need
+	 * of its exports. */
+	beside(exports) {
+		this.main = exports;
+		this.ex.rocx_entries(...this.entries);
 	}
 
 	/**
@@ -349,9 +392,7 @@ export class Engine {
 		if (compiling) return compiling;
 		const once = async () => {
 			if (this.chunkSource.bytes) return WebAssembly.compile(this.chunkSource.bytes(name));
-			const response = await fetch(this.chunkSource.url(name));
-			if (!response.ok) throw new Error(`rocx: ${name}.wasm was answered ${response.status}`);
-			return response.headers.get("content-type")?.startsWith("application/wasm") ? WebAssembly.compileStreaming(response) : WebAssembly.compile(await response.arrayBuffer());
+			return Engine.compiled(fetch(this.chunkSource.url(name)));
 		};
 		compiling = once().catch(() => once());
 		this.chunkModules.set(name, compiling);
@@ -364,7 +405,7 @@ export class Engine {
 		let loading = this.chunks.get(name);
 		if (loading) return loading;
 		loading = this.chunkModule(name)
-			.then((module) => WebAssembly.instantiate(module, { main: this.ex }))
+			.then((module) => WebAssembly.instantiate(module, { main: this.main }))
 			.then(() => {
 				this.chunksIn.add(name);
 			});
@@ -974,20 +1015,23 @@ export class Engine {
 	 * bootstrap again. `manifest`: a server's half (a root with the table) rendering as the server
 	 * does where the wasm is split, the split's manifest (its lines, `rocx/pages.txt`): the bootstrap
 	 * names the chunks of the page the root said, as the server's. One or the other: given both, it
-	 * throws.
+	 * throws. `engineWasm`: the name of the engine's wasm the document asks for early, as the server
+	 * found it (`engineOf` a page it rendered).
 	 */
-	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null, manifest = null } = {}) {
+	renderToString({ path = "/", headers = [], answers = null, regions = null, scripts = [], version = null, page = null, chunks = null, manifest = null, engineWasm = null } = {}) {
 		if (chunks !== null && manifest !== null) throw new Error("rocx: renderToString takes a page's chunks (a browser's build, as its document names them) or the split's manifest (a server's half), not both");
 		const engine = new Engine({ base: "/", effects: {} });
 		engine.headless = true;
 		engine.queued = [];
 		engine.ex = new WebAssembly.Instance(this.module, { env: engine.imports() }).exports;
+		engine.main = engine.ex;
+		if (this.app) engine.beside(new WebAssembly.Instance(this.app, engine.room(this.app)).exports);
 		// (A wasm that is one file, built for the tests beside a split one, is given the names to write, and has nothing to load.)
-		if (this.chunkSource) for (const name of Engine.namedOn(chunks ?? "")) new WebAssembly.Instance(this.chunkNow(name), { main: engine.ex });
+		if (this.chunkSource) for (const name of Engine.namedOn(chunks ?? "")) new WebAssembly.Instance(this.chunkNow(name), { main: engine.main });
 		if (engine.ex.rocx_render) {
 			const tags = scripts.map((url) => `<script type="module" data-rocx src="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></script>`).join("");
 			const request = [`GET ${path}`, ...headers.map(([name, value]) => `${name}: ${value}`)].join("\n") + "\n\n";
-			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page), chunks ?? "-", manifest === null ? "-" : manifest.join("\n"));
+			engine.put(path, request, JSON.stringify(answers ?? []), tags, version ?? "", page === null ? "" : String(page), chunks ?? "-", manifest === null ? "-" : manifest.join("\n"), engineWasm ?? "");
 			const length = engine.ex.rocx_render();
 			const [outcome, html, recorded, status, refused] = engine.fieldsAt(engine.ex.rocx_result() + 4, length);
 			// What markup may not name (D-079), never written: said (the server logs it).
@@ -1141,6 +1185,12 @@ export class Engine {
 	static pageOf(html) {
 		const named = /<script type="module" data-rocx(?: data-build="[^"]*")? data-page="(\d+)"/.exec(html)?.[1];
 		return named === undefined ? null : Number(named);
+	}
+
+	/** The engine's wasm a document the server rendered asks for early (its `<link>`s in the head, D-279), by
+	 * its file's name (`engine-….wasm`, or `engine.wasm`); null where it asks for none. */
+	static engineOf(html) {
+		return /<link data-rocx="preload" rel="preload" href="[^"]*rocx\/(engine[^"?]*\.wasm)/.exec(html)?.[1] ?? null;
 	}
 
 	/** Renders the app afresh into `container` (the tests' pages: no server render). */
@@ -3696,19 +3746,21 @@ export class Engine {
 	/**
 	 * How long the engine takes to render the app at `path` as a page starting afresh, in µs, with
 	 * no DOM (Node: its batches read, not applied), the reads answered by `answers` (a page's answers
-	 * script's `[[name, input, answer]]`): each render a fresh instance of `module` (a compiled wasm).
+	 * script's `[[name, input, answer]]`): each render a fresh instance of `app` over one of `over`
+	 * (the app's wasm and the engine's, compiled).
 	 * The median of `times` renders. `page`: which of the app's pages the path is, by its number, for
 	 * a root that asks (D-226; `pageOf` a page the server rendered), and `chunks`, the compiled
 	 * chunks of a split wasm the page loads, instantiated over each instance.
 	 */
-	static async renderTime(module, { path = "/", answers = [], times = 50, page = null, chunks = [] } = {}) {
+	static async renderTime(app, { over, path = "/", answers = [], times = 50, page = null, chunks = [] } = {}) {
 		const runs = [];
 		for (let i = 0; i < times; i++) {
 			const engine = new Engine({ base: "/", effects: {} });
 			engine.headless = true;
 			const imports = { env: engine.imports() };
-			engine.ex = (await WebAssembly.instantiate(module, imports)).exports;
-			for (const chunk of chunks) await WebAssembly.instantiate(chunk, { main: engine.ex });
+			engine.ex = (await WebAssembly.instantiate(over, imports)).exports;
+			engine.beside((await WebAssembly.instantiate(app, engine.room(app))).exports);
+			for (const chunk of chunks) await WebAssembly.instantiate(chunk, { main: engine.main });
 			engine.put("http://localhost", path, JSON.stringify(answers), "", page === null ? "" : String(page));
 			const started = performance.now();
 			engine.ex.rocx_start(0);

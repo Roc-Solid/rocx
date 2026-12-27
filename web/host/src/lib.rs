@@ -1,5 +1,5 @@
-//! The browser's host: rocx-engine (engine/) for wasm32, linked into the app's wasm
-//! (D-158). Roc's hosted calls are the engine's (its `hosted` feature, as a phone's), so
+//! The browser's host: rocx-engine (engine/) for wasm32 (D-158), a wasm the app's runs over (D-279:
+//! the app's has its Roc alone, over this one's memory, table and stack). Roc's hosted calls are the engine's (its `hosted` feature, as a phone's), so
 //! a hole, a signal or a row costs no call out to JavaScript; the page is the engine's platform
 //! (`Page`): its JavaScript (web/engine.js) applies the document's changes to the DOM (`Dom::ops`, a
 //! batch a flush), hydrates the server's DOM by claiming its nodes for the engine's (`rocx_describe`),
@@ -523,6 +523,7 @@ static FIRST: Global<Cell<bool>> = Global(Cell::new(false));
 /// first batch's nodes are claimed from it (`rocx_describe`) rather than made.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_start(claim: u32) {
+    linked_in();
     let mut given = fields().into_iter();
     let origin = given.next().unwrap_or_default();
     let path = given.next().unwrap_or_else(|| "/".into());
@@ -656,7 +657,8 @@ fn is_document(markup: &str) -> bool {
 /// the app's pages it is, for a root that asks (D-226's number, "" for none), the chunks the page
 /// loads as its document says them ("-" where it says none: the wasm is one file), and the split's
 /// manifest, its lines with a newline between ("-" for none: a server's half, which writes the
-/// chunks of the page its root said, as the server does from `rocx/pages.txt`). The result's
+/// chunks of the page its root said, as the server does from `rocx/pages.txt`), and the name of the
+/// engine's wasm the server's document asks for early ("" for none). The result's
 /// fields (`rocx_result`): what came of it (`page`: a document; `app`: a component app's markup
 /// between `<!--app-->` and `<!--/app-->`; `redirect`: its status and headers; `failed`: why), then
 /// the HTML (or the redirect's headers, or why), the answers the page noted (JSON), the status the
@@ -664,6 +666,7 @@ fn is_document(markup: &str) -> bool {
 #[cfg(feature = "render")]
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_render() -> u32 {
+    linked_in();
     let mut given = fields().into_iter();
     let path = given.next().unwrap_or_else(|| "/".into());
     let request = given.next().unwrap_or_default();
@@ -689,6 +692,8 @@ pub extern "C" fn rocx_render() -> u32 {
         .next()
         .filter(|manifest| manifest != "-")
         .map(|manifest| manifest.split('\n').map(String::from).collect());
+    // The engine's wasm the server's document asks for early, "" for none.
+    let engine_wasm = given.next().filter(|name| !name.is_empty());
     let platform = Rc::new(Rendering { answers, request });
     let mut out = Out::default();
     match rocx_engine::server::render_markup(platform, path, core::ptr::null_mut(), named) {
@@ -723,6 +728,7 @@ pub extern "C" fn rocx_render() -> u32 {
                 let around = rocx_engine::server::Around {
                     scripts: &scripts,
                     version: version.as_deref(),
+                    engine: engine_wasm.as_deref(),
                     // One or the other: engine.js's `renderToString` refuses both.
                     chunks: match (&chunks, &manifest) {
                         (Some(chunks), _) => rocx_engine::server::Chunks::Given(chunks),
@@ -1508,4 +1514,22 @@ pub extern "C" fn rocx_notes_kept() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_notes_room() -> u32 {
     rocx_memory::notes_room()
+}
+
+/// The app is in (web/engine.js's `beside`): the places of its `roc_mount` and `roc_run` in the table
+/// its wasm shares with this one.
+#[cfg(not(feature = "whole"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn rocx_entries(mount: usize, run: usize) {
+    rocx_engine::roc::set_entries(mount, run);
+}
+
+/// The app linked with this host into one wasm (`whole`: the playground's, which the compiler links in
+/// the page), its entries taken as the page starts.
+fn linked_in() {
+    #[cfg(feature = "whole")]
+    rocx_engine::roc::set_entries(
+        rocx_engine::abi::roc_mount as *const () as usize,
+        rocx_engine::abi::roc_run as *const () as usize,
+    );
 }

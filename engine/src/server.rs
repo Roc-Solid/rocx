@@ -109,6 +109,10 @@ pub struct Done {
 pub struct Around<'a> {
     pub scripts: &'a str,
     pub version: Option<&'a str>,
+    /// The engine's wasm, as start.js asks for it (D-279): a build's, named by its bytes
+    /// (`engine-<hash>.wasm`), or `rocx dev`'s `engine.wasm`, with this run's version. None: the
+    /// server's files have none.
+    pub engine: Option<&'a str>,
     pub chunks: Chunks<'a>,
 }
 
@@ -669,16 +673,23 @@ fn start(
 }
 
 /// The page's wasm asked for as soon as the document arrives (D-228), instead of once start.js has
-/// come and run: main (`app.wasm`, with this run's version, as start.js asks for it) and the chunks
-/// the page loads (D-226), each a `<link rel="preload">` at the end of `<head>`, after the page's
+/// come and run: the engine's (`Around::engine`), main (`app.wasm`, with this run's version), as
+/// start.js asks for them, and the chunks the page loads (D-226), each a `<link rel="preload">` at the end of `<head>`, after the page's
 /// stylesheets. Low priority, so the browser asks for the stylesheets first and the first paint
 /// doesn't wait behind the wasm. start.js's fetches are the same requests (`as="fetch"` and
 /// `crossorigin`: a same-origin `fetch`), so the browser hands them what it fetched. Marked
 /// `data-rocx="preload"`: the host's, so hydrating passes over them, and the head's own `<Link>`s
 /// (the engine's `showHead`) leave them be.
-fn preloads(chunks: Option<&str>, version: Option<&str>) -> String {
+fn preloads(chunks: Option<&str>, version: Option<&str>, engine: Option<&str>) -> String {
     let version = version.map(|version| format!("?v={version}")).unwrap_or_default();
-    let mut files = vec![format!("app.wasm{version}")];
+    let mut files: Vec<String> = engine
+        .map(|name| match name {
+            "engine.wasm" => format!("{name}{version}"),
+            named => named.to_string(),
+        })
+        .into_iter()
+        .collect();
+    files.push(format!("app.wasm{version}"));
     files.extend(
         chunks
             .unwrap_or_default()
@@ -756,7 +767,7 @@ fn document(
         Some(end) => format!(
             "{}{}{}",
             &markup[..end],
-            preloads(chunks.map(|(chunks, _)| chunks), around.version),
+            preloads(chunks.map(|(chunks, _)| chunks), around.version, around.engine),
             &markup[end..]
         ),
         None => markup.to_string(),
@@ -900,21 +911,26 @@ mod tests {
             )
         };
         assert_eq!(
-            preloads(None, None),
-            link("app.wasm"),
+            preloads(None, None, Some("engine.wasm")),
+            format!("{}{}", link("engine.wasm"), link("app.wasm")),
             "main, as start.js asks for it under --dev"
         );
         assert_eq!(
-            preloads(Some(""), Some("0f")),
-            link("app.wasm?v=0f"),
+            preloads(Some(""), Some("0f"), Some("engine.wasm")),
+            format!("{}{}", link("engine.wasm?v=0f"), link("app.wasm?v=0f")),
             "main alone, with the run's version"
         );
         assert_eq!(
-            preloads(Some("chunk-a chunk-b"), Some("0f")),
-            format!("{}{}{}", link("app.wasm?v=0f"), link("chunk-a.wasm"), link("chunk-b.wasm")),
+            preloads(Some("chunk-a chunk-b"), Some("0f"), Some("engine-1a.wasm")),
+            ["engine-1a.wasm", "app.wasm?v=0f", "chunk-a.wasm", "chunk-b.wasm"].map(link).concat(),
             "and each chunk the page loads, by its name alone, as the engine asks for it"
         );
-        let around = Around { scripts: "", version: Some("0f"), chunks: Chunks::Given("chunk-a") };
+        let around = Around {
+            scripts: "",
+            version: Some("0f"),
+            engine: None,
+            chunks: Chunks::Given("chunk-a"),
+        };
         let written = document(
             r#"<html><head><link rel="stylesheet" href="/app.css"></head><body><p>hi</p></body></html>"#,
             &[],

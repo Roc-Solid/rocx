@@ -6882,7 +6882,8 @@ test/transpile.test.mjs checks a match with comments before its first arm and be
 ## D-111 A dev server says where to go, a log line easier to read, and the build level a flag
 
 **Status.** Changed by D-113 (2026-11-27: a pretty line's fields: a request's first, durations in
-their unit) and D-143 (2026-11-28: `ROCX_LOG` names a lowest level).
+their unit), D-143 (2026-11-28: `ROCX_LOG` names a lowest level) and D-279 (2026-12-27: the browser's
+wasm is built for speed by default).
 
 The maintainer's calls: links at the start in dev, one line for the plugins, a flag for how hard the
 compiler works with a quicker default in dev, and a log line that reads better.
@@ -9642,7 +9643,7 @@ with a repro in test/compiler-bugs/:
 
 ## D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
 
-**Status.** Current (2026-11-29).
+**Status.** Changed by D-279 (2026-12-27: in a browser the engine is a wasm of its own, which the app's runs over).
 
 The maintainer's decisions after the one-runtime spike (`spike/one-runtime/REPORT.md`, `MERGE.md`):
 everything lands at once, with no flag, and web/runtime.js and the server's signals.rs are gone. It
@@ -14804,8 +14805,9 @@ rocx-cli/Release.roc's `expect`s: which names compress.
 ## D-226 An app's browser wasm is split by page
 
 **Status.** Changed by D-228 (2026-12-07: a page's `<head>` preloads the chunks it loads, with
-`app.wasm`), D-253 (2026-12-10: a document that names no page says `data-chunks=""`) and D-254
-(2026-12-10: a `<Lazy>` part is a unit of loading too, its code loaded when it first renders).
+`app.wasm`), D-253 (2026-12-10: a document that names no page says `data-chunks=""`), D-254
+(2026-12-10: a `<Lazy>` part is a unit of loading too, its code loaded when it first renders) and D-279
+(2026-12-27: the engine is a wasm of its own, not main's, and what is cut is the app's, built for speed).
 
 The maintainer asked for this to be built, and set its frame: the box in the generated root, the
 split and rocx's own splitter land together, from one branch; what is split is the specialized
@@ -15377,7 +15379,7 @@ stays where it is. packages/charts/Candles.roc's `expect`s for `rules` and `quar
 
 ## D-228 A page's `<head>` preloads its wasm
 
-**Status.** Current (2026-12-07).
+**Status.** Changed by D-279 (2026-12-27: the engine's wasm is preloaded too, by its name).
 
 The maintainer's pick, after js-framework-benchmark's run of 2026-12-07 (ready to use cold 853 ms)
 and a list of what would bring a cold start down: the preload, with D-229's brotli copies.
@@ -18605,7 +18607,8 @@ until it is answered.
 
 ## D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine
 
-**Status.** Current (2026-12-26).
+**Status.** Changed by D-279 (2026-12-27: `native/module` is in the phone's host, not in the app's file, which
+is the browser's too).
 
 **Context.** D-063 compiled an app's Roc to machine code and linked it with the native host, so an app
 could change only through its store: iOS runs no downloaded machine code, and Google Play bans it. Its
@@ -19065,7 +19068,7 @@ icon=icon.png        # mobile.properties, beside main.roc
 
 ## D-277 An installed rocx builds Android apps: a release carries the phones' half built
 
-**Status.** Current (2026-12-27).
+**Status.** Changed by D-279 (2026-12-27: no `native/platform/`: the host has in it what an app's Roc runs over).
 
 **Context.** `rocx build --android` worked in a clone alone (D-265): it built the phones' half (the native
 library, the Kotlin shell, `rocx-css`, `rocx-update`) from `native/`, with Rust, the NDK, Zig and a Kotlin
@@ -19152,3 +19155,83 @@ rocx build --android --aab      # <name>.aab, signed with the app's release key 
 same parts but for the signature; the APKs it makes of it for the Android 16 emulator hold the library and the
 module uncompressed at 16 KB pages, install, and open. The build with the phones' stand-ins. Not uploaded
 to Google Play.
+
+## D-279 An app's wasm is its Roc alone: the engine is a wasm of its own in the browser, and a phone runs the same file
+
+**Status.** Current (2026-12-27).
+
+**Context.** An app's `app.wasm` in a browser was its Roc and rocx-engine linked into one module, by the
+compiler or, for an app cut by page (D-226), by rocx. On a phone it was another module, the same Roc linked
+with `native/module` (D-267). So an app was built twice for its two front ends, on two copies of the platform; a
+browser downloaded the engine again with each deploy, though a deploy seldom changes it; and the engine was in
+the way of building an app for speed, as every byte of it counted against the app's.
+
+**Options.**
+
+1. As it was.
+2. The engine in JavaScript's hands: two instances with a memory each, every call between them through a script.
+   Each hosted function would copy what it is given.
+3. Two modules over one memory, one table and one stack, instantiated one over the other. A call from the
+   app to the engine is a wasm import that is the engine's own export: the browser calls it directly.
+4. The component model: no browser has it.
+
+**Decision.** 3, for every build of an app: `rocx dev`, `rocx build`, a phone's, the tests'. And an app's wasm is
+built for speed (`--opt=speed`), in place of size.
+
+```
+a page:   engine-<hash>.wasm   the engine, with what the app uses of it; memory, table, stack
+          app.wasm             the app's Roc: main, where it is cut by page
+          chunk-<hash>.wasm    what some pages alone reach
+a phone:  librocx.so           the engine, native, with native/module in it
+          app.wasm             the app's Roc
+```
+
+- **`roc build` writes the app's object** (web/platform's wasm32 output is `Archive`), and rocx links it
+  (`rocx-cli/AppWasm.roc`) with nothing of a host in it. No copy of the platform is made for a phone, a
+  release's features or the tests, and rocx no longer keeps a copy of the compiler's link line.
+- **Places.** The app's data starts at 2 MiB and its functions at the table's place 4,096. What it runs
+  over is linked to end below both, and the build checks that it does. `app.wasm` says in a section
+  of its own (`rocx.app`) how many pages of memory and places it needs and where its two entries are,
+  so the loader makes room before the engine's allocator runs. A module without it is refused, saying why.
+- **The splitter writes every app's module**, cut or not: the linker's relocations are what it reads, and
+  what it takes out of each file before it is written (D-226's proof is as it was).
+- **The engine is linked for the app**: the features its code uses (D-158), and of those only what its wasm
+  imports and the page calls. Its name is its bytes', so a browser keeps it for good, and a page's `<head>`
+  asks for it with the app's (D-228). An app's deploy changes it only when the app uses something it didn't.
+- **A phone and a browser take one format.** An app with one page has the same file in both. One with more
+  has two: a phone's holds the table of its pages (it has no document to name the page), a browser's is cut.
+- **`rocx dev`** gives an app the engine with everything it can do, `engine.wasm`, built once.
+- **An installed rocx** has `host.wasm`, which an app's engine is linked from, and `engine.wasm`. Its
+  `native/platform/` (D-277) is gone.
+- **The playground** (D-200) links the two into one module in the page, as it did: its compiler's linker has no
+  relocations to give, and it needs neither a cache nor a phone.
+
+**Costs, and what it gives.** Brotli, by `just measure download` against master the same day (master's app
+built for size, this for speed):
+
+| | before | after |
+|---|---|---|
+| js-framework-benchmark's keyed page, raw: the one wasm; the engine + the app | 559 KB | 527 + 166 KB |
+| examples/tasks: `app.wasm`, main; the engine + main | 209 KB | 159 + 74 KB |
+| examples/board: `app.wasm`, main; the engine + main | 227 KB | 181 + 68 KB |
+| the docs site's front page, all its wasm; the engine + main + its chunks | 262 KB | 192 + 70 + 28 KB |
+
+- **A first visit downloads about a tenth more**, most of it for speed: the docs site's own wasm in one file is 872 KB
+  built for speed with the engine, 696 for size, and its front page renders in 314 µs against 438.
+- **A visit after a deploy downloads about a third** of what it did, main and the chunks that changed: 74 KB
+  of main for tasks' 209, 68 for board's 227, 70 for the site's 256. The engine stays in the cache. (`start.js`, 25 KB, is downloaded again too: TODO.md.)
+- **No page is slower.** The keyed table in Chromium: 0.90 to 1.01 times master's in the six operations measured. On an
+  Android 16 emulator, a tap: create 1,000 rows 108 ms (109 before), append 134 (129), update 8.7 (9.5), swap
+  35.6 (35.5), clear 15.9 (15.1); the first frame 30 ms (31).
+- **A page asks for one file more**, at the same time as the others.
+- **The app's data starting at 2 MiB** leaves memory between the engine's and it unused: at most 2 MiB a page.
+
+**What an app does.** Nothing: no `.rocx`, header or route changes. An installed Android app takes no
+update built after this (D-268: its host is another), and says it must be installed again (D-275).
+
+**Reversible.** Yes, for an app; rocx would link the two again.
+
+**Tested.** The splitter's, the engine's and native/core's cargo tests; the web platform's, navigation's and the docs
+site's suites in Chromium and Gecko; conformance, 28 pages on both and the phones' engine, 0 differing;
+the CLI's, server's and packages' suites; every example app; Rack on an Android 16 emulator, and an update
+over the air to it. A draft release installed on a Mac. Not on iOS.

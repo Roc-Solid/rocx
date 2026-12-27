@@ -4,14 +4,14 @@
 ## version has it built) with the database engine the app's program names alone (D-104:
 ## `Hosts.release_platform!`), the server optimized for speed with boxy lowering (`--specialize=no`,
 ## D-064; `ROCX_SPECIALIZE=yes` asks for specialization) for the target (this machine's by
-## default; a musl target is a static Linux executable), and the browser's wasm optimized for size,
-## its lambda sets specialized (as `rocx build --static` builds it). Then `<out>` holds what is
+## default; a musl target is a static Linux executable), and the browser's wasm optimized for speed too,
+## its lambda sets specialized (as `rocx build --static` builds it: D-279). Then `<out>` holds what is
 ## deployed:
 ##
 ## - `server`, the app's executable (its migrations and its plugins' files are in it; a musl one's
 ##   debug info taken out, D-104);
 ## - `static/`, what it serves as files: the app's `static/`, and the browser's copy's (`rocx/`:
-##   start.js, the wasm, the stylesheet), which wins where both have a file, as the
+##   start.js, the app's wasm and the engine's, the stylesheet), which wins where both have a file, as the
 ##   server's first `--static` does under `rocx dev`.
 ##   Beside each of them that compresses, a brotli copy (`<name>.br`, D-229) and a gzip copy
 ##   (`<name>.gz`, D-225): the server sends a browser the brotli one when it takes brotli, else the
@@ -25,6 +25,7 @@ import pf.Env
 import pf.File
 import pf.Stderr
 import pf.Time
+import AppWasm
 import Build
 import Dev
 import Fs
@@ -137,9 +138,7 @@ Release := [].{
 		if !generated.is_empty() {
 			_ = Stderr.line!(Str.join_with(generated, "\n"))
 		}
-		# An app with two or more pages is cut by page (D-226), which takes a linker: said now, before
-		# anything is built.
-		Static.linker!(tools, client)?
+		AppWasm.linker!(tools.zig)?
 		# The host has the database engine the app's program names alone (D-104): its own platform
 		# copy, put in the platform's place for this build, when that leaves an engine out.
 		engines = Hosts.engines_of(Fs.read_or_empty!(main))
@@ -189,8 +188,8 @@ Release := [].{
 		if pages {
 			Term.step!(
 				styled,
-				"browser wasm · --opt=${Release.level(asked.opt, "size")}",
-				|| Static.browser!(tools, dir, client, Release.level(asked.opt, "size")),
+				"browser wasm · --opt=${Release.level(asked.opt, "speed")}",
+				|| Static.browser!(tools, dir, client, Release.level(asked.opt, "speed")),
 			)?
 		}
 		stage = "${asked.out}.building"

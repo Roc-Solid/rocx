@@ -823,61 +823,108 @@ Hosts := [].{
 		Err(NotFound)
 	}
 
-	## The browser's host (web/host, Rust with no std), built when its Rust is newer than the object
-	## Roc links each app's wasm with (web/platform/targets/wasm32/host.wasm): cargo's static library
-	## for wasm32, made that object by `zig wasm-ld -r`, every object in it kept (Roc's link takes
-	## what the app uses). Its default features: every one of the engine's, and a panic's message
-	## (`rocx dev`'s, the tests', an app whose build can't have fewer). An installed version has no
-	## host's Rust, only the object.
-	web_host! : Str, Str => Try({}, [Failed(Str)])
-	web_host! = |rocx, zig| {
+	## The browser's host (web/host, Rust with no std), built when its Rust is newer than its object
+	## (web/platform/targets/wasm32/host.wasm): cargo's static library for wasm32, made one by `zig wasm-ld
+	## -r`, every object in it kept. Its default features: every one of the engine's, and a panic's
+	## message. Beside it, linked from it, the engine's wasm with all it can do, `engine.wasm`: what `rocx
+	## dev` and the tests run an app over, whose path is the answer. An installed version has no
+	## host's Rust, only the two.
+	web_engine! : Str, Str => Try(Str, [Failed(Str)])
+	web_engine! = |rocx, zig| {
 		host_dir = Fs.join([rocx, "web", "host"])
-		object = Fs.join([rocx, "web", "platform", "targets", "wasm32", "host.wasm"])
+		dir = Fs.join([rocx, "web", "platform", "targets", "wasm32"])
+		object = Fs.join([dir, "host.wasm"])
+		engine = Fs.join([dir, "engine.wasm"])
 		if !File.is_dir!(host_dir) {
-			if File.exists!(object) {
-				return Ok({})
+			if File.exists!(object) and File.exists!(engine) {
+				return Ok(engine)
 			}
-			return Err(Failed("no browser host in ${rocx}: no web/host, and no web/platform/targets/wasm32/host.wasm"))
+			return Err(Failed("no browser host in ${rocx}: no web/host, and no web/platform/targets/wasm32/host.wasm and engine.wasm"))
 		}
-		Hosts.web_host_object!(rocx, zig, [], Fs.join([host_dir, "target"]), object)
+		Hosts.web_host_object!(rocx, zig, [], Fs.join([host_dir, "target"]), object)?
+		Hosts.whole_engine!(rocx, zig, object, engine)?
+		Ok(engine)
+	}
+
+	## `engine` linked from `object` when that is newer, with every function an app may ask for.
+	whole_engine! : Str, Str, Str, Str => Try({}, [Failed(Str)])
+	whole_engine! = |rocx, zig, object, engine|
+		if File.modified!(engine) >= File.modified!(object) and File.modified!(engine) >= File.modified!(Fs.join([rocx, "web", "platform", "main.roc"])) {
+			Ok({})
+		} else {
+			Hosts.link_over!(zig, { host: object, exports: Hosts.hosted!(rocx).concat(Hosts.engine_exports), out: engine })
+		}
+
+	## What an app runs over, linked: `host` (an object `wasm_object!` made) into a wasm of its own, which
+	## gives the app its memory, its table, its stack and the functions `exports` names; what nothing of
+	## these reaches is left out. Its stack is first, 1 MiB, so a call too deep goes below the memory and
+	## traps, for which the memory stops short of the addresses a wrapped stack pointer has.
+	link_over! : Str, { host : Str, exports : List(Str), out : Str } => Try({}, [Failed(Str)])
+	link_over! = |zig, asked| {
+		Fs.make_dirs!(Fs.dirname(asked.out))
+		# Whole or not at all: another build may be copying it.
+		partial = "${asked.out}.${Env.pid!().to_str()}.tmp"
+		args = ["wasm-ld", "-o", partial, "--strip-all", "--no-entry", "--gc-sections", "--stack-first", "-z", "stack-size=1048576", "--max-memory=4293918720", "--export-table", "--growable-table", "--export=__stack_pointer"].concat(asked.exports.map(|name| "--export=${name}")).concat(["--whole-archive", asked.host])
+		_ = Hosts.run!(Cmd.new(zig).args(args), "zig wasm-ld (${Fs.basename(asked.out)})")?
+		match File.rename!(partial, asked.out) {
+			Ok({}) => Ok({})
+			Err(CantRename(why)) => Err(Failed(why))
+		}
+	}
+
+	## What the page calls on the engine's wasm (web/engine.js; web/host's `rocx_…`).
+	engine_exports : List(Str)
+	engine_exports = ["rocx_entries", "rocx_start", "rocx_hydrated", "rocx_describe", "rocx_event", "rocx_listens", "rocx_drag_of", "rocx_value", "rocx_submit", "rocx_link", "rocx_popped", "rocx_hashed", "rocx_unknown_entry", "rocx_visitor", "rocx_navigate", "rocx_would_stop", "rocx_document_request", "rocx_answered", "rocx_failed", "rocx_heard", "rocx_fired", "rocx_frame", "rocx_left", "rocx_scratch", "rocx_result", "rocx_result_room", "rocx_call", "rocx_live", "rocx_allocations", "rocx_counts", "rocx_row_key", "rocx_enhanced", "rocx_live_wait", "rocx_pending", "rocx_notes_kept", "rocx_notes_room"]
+
+	## What an app may ask of what it runs over: Roc's own functions, and the platform's hosted ones as
+	## web/platform/main.roc names them.
+	hosted! : Str => List(Str)
+	hosted! = |rocx| {
+		named = Text.lines(Fs.read_or_empty!(Fs.join([rocx, "web", "platform", "main.roc"]))).map(Text.trim).keep_if(|line| line.starts_with("\"roc_") and line.contains("\": Host."))
+		["roc_alloc", "roc_dealloc", "roc_realloc", "roc_dbg", "roc_expect_failed", "roc_crashed"].concat(named.map(|line| line.drop_prefix("\"").split_on("\"").first() ?? ""))
 	}
 
 	## The tests' browser host (`rocx self-build --host web --render`, test/repo.mjs's
 	## renderPlatform): web/host with its `render` feature too (the engine's server mode in the app's
 	## wasm, so a test renders a page in Node as the server does), in a cargo target directory of its
-	## own, into web/test/build/render-host.wasm; never the platform's host.wasm, which rocx build ships.
+	## own, linked into web/test/build/render-engine.wasm; never the platform's engine.wasm.
 	render_host! : Str, Str => Try(Str, [Failed(Str)])
 	render_host! = |rocx, zig| {
 		object = Fs.join([rocx, "web", "test", "build", "render-host.wasm"])
+		engine = Fs.join([rocx, "web", "test", "build", "render-engine.wasm"])
 		Hosts.web_host_object!(rocx, zig, ["--features", "render"], Fs.join([rocx, "web", "host", "target-render"]), object)?
-		Ok(object)
+		if File.modified!(engine) < File.modified!(object) or File.modified!(engine) < File.modified!(Fs.join([rocx, "web", "platform", "main.roc"])) {
+			Hosts.link_over!(zig, { host: object, exports: Hosts.hosted!(rocx).concat(Hosts.engine_exports).append("rocx_render"), out: engine })?
+		}
+		Ok(engine)
 	}
 
 	## The browser's host for an app's release build: the engine's `features` alone (web/host's cargo
 	## features, those the app's code uses: Static.roc's `features!`), no panic's message. Built once
-	## for each set of features, into web/host/target/features/<set>/: the object in `platform/`,
-	## beside a copy of web/platform's modules, whose main.roc is the answer, for the app's browser
-	## build to take in place of web/platform's (`roc build --replace-dep`). An installed version
-	## (no web/host) has web/platform's, with every feature.
+	## for each set of features, into web/host/target/features/<set>/: its object, which the app's engine
+	## is linked from (`AppWasm.engine!`). An installed version (no web/host) has the one with every feature.
 	web_host_for! : Str, Str, List(Str) => Try(Str, [Failed(Str)])
 	web_host_for! = |rocx, zig, features| {
 		host_dir = Fs.join([rocx, "web", "host"])
 		if !File.is_dir!(host_dir) {
-			Hosts.web_host!(rocx, zig)?
-			return Ok(Fs.join([rocx, "web", "platform", "main.roc"]))
+			_ = Hosts.web_engine!(rocx, zig)?
+			return Ok(Fs.join([rocx, "web", "platform", "targets", "wasm32", "host.wasm"]))
 		}
 		set = if (features.is_empty()) "none" else Str.join_with(Text.sorted(features), "-")
 		dir = Fs.join([host_dir, "target", "features", set])
-		copy = Fs.join([dir, "platform"])
-		Hosts.web_host_object!(rocx, zig, if (features.is_empty()) ["--no-default-features"] else ["--no-default-features", "--features", Str.join_with(features, ",")], Fs.join([dir, "cargo"]), Fs.join([copy, "targets", "wasm32", "host.wasm"]))?
-		# web/platform's modules beside it, each copied when it changed.
-		source = Fs.join([rocx, "web", "platform"])
-		for name in Fs.entries!(source) {
-			if name.ends_with(".roc") {
-				Hosts.copy_if_changed!(Fs.join([source, name]), Fs.join([copy, name]))?
-			}
-		}
-		Ok(Fs.join([copy, "main.roc"]))
+		object = Fs.join([dir, "host.wasm"])
+		Hosts.web_host_object!(rocx, zig, if (features.is_empty()) ["--no-default-features"] else ["--no-default-features", "--features", Str.join_with(features, ",")], Fs.join([dir, "cargo"]), object)?
+		Ok(object)
+	}
+
+	## The host the playground's compiler links an app with, in the page, into one wasm (web/host's
+	## `whole`), with every feature: its object.
+	linked_host! : Str, Str => Try(Str, [Failed(Str)])
+	linked_host! = |rocx, zig| {
+		dir = Fs.join([rocx, "web", "host", "target", "whole"])
+		object = Fs.join([dir, "host.wasm"])
+		Hosts.web_host_object!(rocx, zig, ["--features", "whole"], Fs.join([dir, "cargo"]), object)?
+		Ok(object)
 	}
 
 	## web/host built with `flags` (its features) in `target`, made the relocatable object `object`
@@ -888,64 +935,26 @@ Hosts := [].{
 	web_host_object! : Str, Str, List(Str), Str, Str => Try({}, [Failed(Str)])
 	web_host_object! = |rocx, zig, flags, target, object| Hosts.wasm_object!(rocx, zig, { crate: ["web", "host"], library: "librocx_web_host.a", sources: [["web", "memory"], ["engine"]], flags, target, object })
 
-	## What an app's Roc is linked with for a phone (D-267): native/module, made the object Roc links,
-	## in a copy of web/platform whose header names the phone's ways in for the browser's. Its
-	## main.roc, for the phone's build of an app to take in place of web/platform's
-	## (`phone_args!`). An installed version has it made (`native/platform`, D-277).
-	phone_platform! : Str, Str => Try(Str, [Failed(Str)])
-	phone_platform! = |rocx, zig| {
-		if !File.is_dir!(Fs.join([rocx, "native", "module"])) {
-			made = Fs.join([rocx, "native", "platform", "main.roc"])
-			return if (File.exists!(made)) Ok(made) else Err(Failed("no phones' platform in ${rocx}: no native/module, and no native/platform/main.roc"))
-		}
+	## What an app runs over on a phone (D-267): native/module, linked into a wasm of its own,
+	## native/module/target/half.wasm, which native/core's build takes in (its build.rs). An installed
+	## version's phones' hosts have it in them.
+	half! : Str, Str => Try(Str, [Failed(Str)])
+	half! = |rocx, zig| {
 		target = Fs.join([rocx, "native", "module", "target"])
-		copy = Fs.join([target, "platform"])
-		Hosts.wasm_object!(rocx, zig, { crate: ["native", "module"], library: "librocx_module.a", sources: [["native", "bridge"], ["web", "memory"], ["engine"]], flags: [], target, object: Fs.join([copy, "targets", "wasm32", "host.wasm"]) })?
-		source = Fs.join([rocx, "web", "platform"])
-		for name in Fs.entries!(source) {
-			if name.ends_with(".roc") and name != "main.roc" {
-				Hosts.copy_if_changed!(Fs.join([source, name]), Fs.join([copy, name]))?
-			}
+		object = Fs.join([target, "host.wasm"])
+		half = Fs.join([target, "half.wasm"])
+		Hosts.wasm_object!(rocx, zig, { crate: ["native", "module"], library: "librocx_module.a", sources: [["native", "bridge"], ["web", "memory"], ["engine"]], flags: [], target, object })?
+		if File.modified!(half) < File.modified!(object) or File.modified!(half) < File.modified!(Fs.join([rocx, "web", "platform", "main.roc"])) {
+			Hosts.link_over!(zig, { host: object, exports: Hosts.hosted!(rocx).concat(Hosts.half_exports), out: half })?
 		}
-		main = Fs.join([copy, "main.roc"])
-		header = Hosts.phone_header(Fs.read_or_empty!(Fs.join([source, "main.roc"])))?
-		if Fs.read_or_empty!(main) != header {
-			# Whole or not at all: another build may be reading it.
-			partial = "${main}.${Env.pid!().to_str()}.tmp"
-			match Fs.write!(partial, header) {
-				Ok({}) => {}
-				Err(CantWrite(why)) => return Err(Failed("can't write ${why}"))
-			}
-			match File.rename!(partial, main) {
-				Ok({}) => {}
-				Err(CantRename(why)) => return Err(Failed(why))
-			}
-		}
-		Ok(main)
+		Ok(half)
 	}
 
 	## native/module's ways in, for the linker to keep.
-	phone_exports : List(Str)
-	phone_exports = ["rocx_mount", "rocx_run", "rocx_release", "rocx_unwound", "rocx_reclaim"]
+	half_exports : List(Str)
+	half_exports = ["rocx_entries", "rocx_mount", "rocx_run", "rocx_release", "rocx_unwound", "rocx_reclaim"]
 
-	## web/platform's header with the phone's exports.
-	phone_header : Str -> Try(Str, [Failed(Str)])
-	phone_header = |header|
-		match header.split_on("exports: [\"rocx_start\"") {
-			[before, after] =>
-				match after.split_on("],") {
-					[_, .. as rest] if !rest.is_empty() => Ok("${before}exports: [${Str.join_with(Hosts.phone_exports.map(|name| "\"${name}\""), ", ")}],${Str.join_with(rest, "],")}")
-					_ => Err(Failed("web/platform/main.roc: its wasm32 exports don't end as rocx expects"))
-				}
-			_ => Err(Failed("web/platform/main.roc: its wasm32 target isn't written as rocx expects (`exports: [\"rocx_start\", …`)"))
-		}
-
-	## `roc build`'s arguments for an app's module for a phone (D-267), at `out`: the program `main`
-	## on `base` (`phone_platform!`) in place of web/platform.
-	phone_args! : { rocx : Str, base : Str, main : Str, opt : Str, out : Str } => List(Str)
-	phone_args! = |asked| ["--target=wasm32", "--opt=${asked.opt}", "--output=${asked.out}", asked.main, "--replace-dep", Fs.real!(Fs.join([asked.rocx, "web", "platform", "main.roc"])), asked.base]
-
-	## A host for wasm32, made the relocatable object Roc links (`zig wasm-ld -r`), when its crate or
+	## A host for wasm32, made one relocatable object (`zig wasm-ld -r`), when its crate or
 	## one of `sources` (folders, as their names from the repository) is newer than the object.
 	wasm_object! : Str, Str, { crate : List(Str), library : Str, sources : List(List(Str)), flags : List(Str), target : Str, object : Str } => Try({}, [Failed(Str)])
 	wasm_object! = |rocx, zig, asked| {
@@ -1054,9 +1063,8 @@ Hosts := [].{
 	## - `--target <target> --output <file>`: rocx for another target (a release's, release/hosts.sh).
 	## - `--host server [--target <target>] [--engines sqlite|<engine>,…]`: the server's host
 	##   (`server_host!`), or the one with those database engines alone (`engines_host!`).
-	## - `--host web [--render]`: the browser's host (`web_host!`), or the tests' (`render_host!`).
-	## - `--host phone`: what an app's Roc is linked with for a phone (`phone_platform!`); its path is
-	##   the platform's main.roc.
+	## - `--host web [--render]`: the engine's wasm (`web_engine!`), or the tests' (`render_host!`).
+	## - `--host phone`: what an app runs over on a phone (`half!`).
 	## - `--host cli [--target <target>]`: the CLI platform's host (`cli_host!`).
 	## - `--host android --output <dir>` and `--host phone-tools --target <target> --output <dir>`: the
 	##   phones' half an installed version has (Phone.roc's `release!`).
@@ -1135,12 +1143,8 @@ Hosts := [].{
 							}
 					}
 				"web" if args.contains("--render") => Hosts.render_host!(rocx, Hosts.zig!(rocx))
-				"web" =>
-					match Hosts.web_host!(rocx, Hosts.zig!(rocx)) {
-						Ok({}) => Ok(Fs.join([rocx, "web", "platform", "targets", "wasm32", "host.wasm"]))
-						Err(failed) => Err(failed)
-					}
-				"phone" => Hosts.phone_platform!(rocx, Hosts.zig!(rocx))
+				"web" => Hosts.web_engine!(rocx, Hosts.zig!(rocx))
+				"phone" => Hosts.half!(rocx, Hosts.zig!(rocx))
 				"cli" =>
 					match Hosts.cli_host!(rocx, target) {
 						Ok({}) => Ok(Fs.join([rocx, "cli", "platform", "targets", Hosts.target_name(target), "libhost.a"]))
@@ -1387,5 +1391,3 @@ closed = |text, quote| {
 		$found
 	}
 }
-expect Hosts.phone_header("a\n\t\t\texports: [\"rocx_start\", \"rocx_event\"],\n\t\t\tinitial_stack_size: 1,\n") == Ok("a\n\t\t\texports: [\"rocx_mount\", \"rocx_run\", \"rocx_release\", \"rocx_unwound\", \"rocx_reclaim\"],\n\t\t\tinitial_stack_size: 1,\n")
-expect Hosts.phone_header("exports: [other]").is_err()

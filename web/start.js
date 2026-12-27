@@ -1,6 +1,6 @@
 // The bootstrap the server puts before a page's `</body>`
-// (`<script type="module" data-rocx src="/rocx/start.js">`): it loads the app's wasm (rocx-engine
-// linked with the app: web/host) and the engine's page side (web/engine.js, which `rocx build` puts
+// (`<script type="module" data-rocx src="/rocx/start.js">`): it loads the app's wasm (its Roc), the
+// engine's it runs over (rocx-engine: web/host) and the engine's page side (web/engine.js, which `rocx build` puts
 // in this file before these lines), hydrates the document the server rendered
 // (`Engine.hydrateDocument`), and tells the page, dispatching `rocx:ready` on the document with
 // `{ runtime, ms }` (`ms`: how long hydrating took).
@@ -12,7 +12,9 @@
 //
 // The page's bootstrap names this file with the server's version of the page's own files
 // (`start.js?v=…`, D-148), and the wasm is asked for with the same query: a URL that changes with
-// its content, so the browser keeps it a year, as it keeps the stylesheet.
+// its content, so the browser keeps it a year, as it keeps the stylesheet. The engine's wasm is
+// `engine.wasm` under `rocx dev`; `rocx build` writes its name here, by its bytes (`engine-<hash>.wasm`),
+// so a browser keeps it across the app's deploys.
 //
 // A page that sets `window.rocxStrict = true` before this runs (the tests do) hydrates strictly: a
 // page that isn't what the app renders throws, instead of rendering that part again with a warning,
@@ -22,6 +24,7 @@ import { Engine } from "./engine.js";
 
 const version = new URL(import.meta.url).search;
 const wasm = fetch(new URL(`app.wasm${version}`, import.meta.url));
+const over = fetch(new URL(`engine.wasm${version}`, import.meta.url));
 let chunks = null;
 // An app whose wasm is split by page (D-226): app.wasm is main, and the server names the chunks //#split
 // this page loads on this script's tag (`data-chunks`, with those of the <Lazy> parts it rendered, //#split
@@ -33,7 +36,7 @@ const tag = document.querySelector("script[data-rocx][data-chunks]"); //#split
 if (tag) chunks = { names: tag.dataset.chunks.split(" ").filter(Boolean), parts: tag.dataset.parts ?? "", url: (name) => new URL(`${name}.wasm`, import.meta.url) }; //#split
 let runtime;
 try {
-	runtime = await Engine.load(wasm, { base: new URL("..", import.meta.url).pathname, chunks });
+	runtime = await Engine.load(wasm, { over, base: new URL("..", import.meta.url).pathname, chunks });
 } catch (error) {
 	// The page was left while its wasm was on the way: the browser aborted the fetch (Gecko rejects
 	// it with an AbortError; no fetch here has a signal of its own). Nothing went wrong, and there

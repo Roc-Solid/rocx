@@ -443,8 +443,8 @@ stored list: the docs site's Auth page, "What a user may do"
 
 `rocx build` makes `dist/server` and `dist/static`; run `dist/server --static dist/static` behind a
 TLS proxy, with the environment the app needs. An app with two or more pages has its browser wasm
-cut by page (and by `<Lazy>` part) in `dist/static/rocx/`: `app.wasm`, `chunk-<hash>.wasm` files and
-`pages.txt`, which the server reads as it starts: deploy the folder whole. `rocx build --image`
+cut by page (and by `<Lazy>` part) in `dist/static/rocx/`: `app.wasm`, `chunk-<hash>.wasm` files,
+the engine they run over (`engine-<hash>.wasm`) and `pages.txt`, which the server reads as it starts: deploy the folder whole. `rocx build --image`
 writes a container image (`<name>.tar`, for `docker load -i`): it runs on PORT 8080 as a non-root
 user, with `/app/data` for a volume (a SQLite database lives there).
 

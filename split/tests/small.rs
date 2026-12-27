@@ -5,12 +5,17 @@
 mod common;
 
 use common::{ADD, Datum, Fixture, Global, LOAD, NO_ARGS, ONE_ARG, Op, invariants, node, run};
+use rocx_split::app;
 use rocx_split::graph::Graph;
 use rocx_split::pages::{self, Missing};
 use rocx_split::plan::{Home, Rules, plan};
 use rocx_split::proof::{Flaw, prove};
-use rocx_split::wasm::{Kind, Module, defined_functions};
+use rocx_split::wasm::{Kind, Module, Unsupported, wanted};
 use rocx_split::{Error, Options, Split, split};
+
+/// The place in the table each app's entries get, `roc_mount` and `roc_run` (the fixture's are one
+/// function, whose slot nothing else takes).
+const ENTRY: usize = 1;
 
 /// Every piece a chunk of its own: nothing is small, and a page may load any number.
 fn exact() -> Options {
@@ -18,13 +23,12 @@ fn exact() -> Options {
 }
 
 fn cut(fixture: &Fixture, options: Options) -> Split {
-    let (module, host) = fixture.build();
-    let split = split(&module, &host, pages::listed, &options).expect("the module splits");
+    let module = fixture.build();
+    let split = split(&module, Some(pages::listed), &options).expect("the module splits");
     if options.names {
         invariants(&module, &split);
     }
-    let again =
-        rocx_split::split(&module, &host, pages::listed, &options).expect("it splits again");
+    let again = rocx_split::split(&module, Some(pages::listed), &options).expect("it splits again");
     assert!(split.files() == again.files(), "the same input gives the same bytes");
     split
 }
@@ -97,7 +101,7 @@ fn a_call_into_another_chunk_goes_through_the_table() {
     // Pages 0 and 1 each have a chunk, and share one; page 2 has its own.
     assert_eq!(split.chunks.len(), 4);
     assert_eq!(split.report.emit.calls_between_chunks, 2);
-    assert_eq!(split.report.emit.slots_added, 1);
+    assert_eq!(split.report.emit.slots_added, 1 + ENTRY);
     // No chunk imports anything but main's.
     for chunk in &split.chunks {
         let read = Module::read(&chunk.bytes).expect("a chunk reads");
@@ -140,7 +144,7 @@ fn a_call_from_main_into_a_chunk_goes_through_the_table() {
     let split = cut(&fixture, Options { rules: SOME, names: true });
     assert_eq!(split.report.plan.joined_main, 1);
     assert_eq!(split.report.emit.calls_from_main, 1);
-    assert_eq!(split.report.emit.slots_added, 1);
+    assert_eq!(split.report.emit.slots_added, 1 + ENTRY);
     let main = Module::read(&split.main).expect("main reads");
     assert!(main.names.values().any(|name| *name == "wide"));
     assert!(!main.names.values().any(|name| *name == "big"));
@@ -220,12 +224,7 @@ fn a_function_main_imports_is_called_through_main() {
 fn data_reached_through_a_got_global_moves_and_the_global_is_copied() {
     let mut fixture = Fixture::new();
     let words = fixture.object("words", vec![Datum::Bytes(b"through the global".to_vec())]);
-    let got = fixture.global(Global {
-        imported: None,
-        mutable: false,
-        value: 0,
-        address_of: Some(words),
-    });
+    let got = fixture.global(Global { mutable: false, value: 0, address_of: Some(words) });
     let page0 =
         fixture.function("page0", NO_ARGS, vec![Op::GotData(got, words), Op::Raw(LOAD.to_vec())]);
     let page1 = fixture.constant("page1", 2);
@@ -262,10 +261,10 @@ fn a_moved_function_keeps_the_slot_data_and_code_hold() {
     );
     let page1 = fixture.function("page1", NO_ARGS, vec![Op::Slot(in_code), Op::Indirect(NO_ARGS)]);
     fixture.pages(&[page0, page1]);
-    let (module, _) = fixture.build();
+    let module = fixture.build();
     let whole = Module::read(&module).expect("the module reads");
     let split = cut(&fixture, exact());
-    assert_eq!(split.report.emit.slots_added, 0);
+    assert_eq!(split.report.emit.slots_added, ENTRY);
     // Each of the two is in a chunk, which writes it into the slot it had.
     for moved in ["in_data", "in_code"] {
         let slot_in = |file: &Module| {
@@ -316,7 +315,7 @@ fn an_exported_function_stays_in_main_with_what_it_reaches() {
     assert!(
         chunk.imports.iter().any(|import| import.kind == Kind::Function && import.field == "only0")
     );
-    assert_eq!(main.exports.iter().filter(|export| export.kind == Kind::Function).count(), 2);
+    assert_eq!(main.exports.iter().filter(|export| export.kind == Kind::Function).count(), 4);
     if node() {
         let said = run(
             &split,
@@ -332,37 +331,24 @@ fn an_exported_function_stays_in_main_with_what_it_reaches() {
 #[test]
 fn globals_are_imported_when_they_can_change_and_copied_when_they_cannot() {
     let mut fixture = Fixture::new();
-    let base = fixture.global(Global {
-        imported: Some("base"),
-        mutable: false,
-        value: 0,
-        address_of: None,
-    });
-    let counter = fixture.global(Global {
-        imported: Some("counter"),
-        mutable: true,
-        value: 0,
-        address_of: None,
-    });
-    let fixed =
-        fixture.global(Global { imported: None, mutable: false, value: 7, address_of: None });
-    let changing =
-        fixture.global(Global { imported: None, mutable: true, value: 100, address_of: None });
+    // The stack pointer is main's import, and a chunk's from main.
+    let stack = 0;
+    let fixed = fixture.global(Global { mutable: false, value: 7, address_of: None });
+    let changing = fixture.global(Global { mutable: true, value: 100, address_of: None });
     let peek = fixture.function("peek", NO_ARGS, vec![Op::Get(changing)]);
     fixture.exports.push(("peek", peek));
-    fixture.host.push("peek");
     let page0 = fixture.function(
         "page0",
         NO_ARGS,
         vec![
             Op::Const(42),
             Op::Set(changing),
-            Op::Get(counter),
+            Op::Get(stack),
             Op::Const(1),
             Op::Raw(vec![ADD]),
-            Op::Set(counter),
+            Op::Set(stack),
             Op::Get(fixed),
-            Op::Get(base),
+            Op::Get(stack),
             Op::Raw(vec![ADD]),
         ],
     );
@@ -372,30 +358,29 @@ fn globals_are_imported_when_they_can_change_and_copied_when_they_cannot() {
     // Main loses the constant only the page used; its own global after it moves down one.
     assert_eq!(split.report.emit.globals_dropped, 1);
     let main = Module::read(&split.main).expect("main reads");
-    assert_eq!((main.imported_globals, main.globals.len()), (2, 3));
-    // The chunk imports the three that aren't constants, and has the constant again.
+    assert_eq!((main.imported_globals, main.globals.len()), (1, 2));
+    // The chunk imports the two that aren't constants, and has the constant again.
     let chunk = split.chunks.iter().find(|chunk| chunk.pages == [0]).expect("page 0's chunk");
     let chunk = Module::read(&chunk.bytes).expect("a chunk reads");
-    assert_eq!((chunk.imported_globals, chunk.globals.len()), (3, 4));
-    assert!(chunk.globals[3].constant());
+    assert_eq!((chunk.imported_globals, chunk.globals.len()), (2, 3));
+    assert!(chunk.globals[2].constant());
     if node() {
         let said = run(
             &split,
             "globals",
-            r#"const counter = new WebAssembly.Global({ value: "i32", mutable: true }, 5);
-            const a = main({ base: new WebAssembly.Global({ value: "i32" }, 1000), counter });
+            r#"const __stack_pointer = new WebAssembly.Global({ value: "i32", mutable: true }, 1000);
+            const a = main({ __stack_pointer });
             pages[0].forEach((chunk) => load(a, chunk));
-            console.log(a.exports.peek(), a.exports.run(0), a.exports.peek(), counter.value);"#,
+            console.log(a.exports.peek(), a.exports.run(0), a.exports.peek(), __stack_pointer.value);"#,
         );
-        assert_eq!(said, "100 1007 42 6");
+        assert_eq!(said, "100 1008 42 1001");
     }
 }
 
 #[test]
 fn the_start_function_stays_in_main_under_its_new_number() {
     let mut fixture = Fixture::new();
-    let state =
-        fixture.global(Global { imported: None, mutable: true, value: 1, address_of: None });
+    let state = fixture.global(Global { mutable: true, value: 1, address_of: None });
     let own0 = fixture.constant("own0", 11);
     let page0 = fixture.function("page0", NO_ARGS, vec![Op::Call(own0)]);
     let page1 = fixture.constant("page1", 2);
@@ -405,14 +390,13 @@ fn the_start_function_stays_in_main_under_its_new_number() {
         fixture.function("init", NO_ARGS, vec![Op::Call(setup), Op::Set(state), Op::Const(0)]);
     let peek = fixture.function("peek", NO_ARGS, vec![Op::Get(state)]);
     fixture.exports.push(("peek", peek));
-    fixture.host.push("peek");
     fixture.pages(&[page0, page1]);
     // A start function takes and answers nothing: one that does is refused by the engine, so the
     // fixture's is checked through the files alone, and run as an export.
     fixture.exports.push(("init", init));
     fixture.start = Some(init);
-    let (module, host) = fixture.build();
-    let split = split(&module, &host, pages::listed, &exact()).expect("the module splits");
+    let module = fixture.build();
+    let split = split(&module, Some(pages::listed), &exact()).expect("the module splits");
     invariants(&module, &split);
     let main = Module::read(&split.main).expect("main reads");
     let start = main.start.expect("main has the start function");
@@ -429,7 +413,7 @@ fn custom_sections_are_left_behind_and_names_kept_when_asked() {
     let mut fixture = two_pages();
     fixture.customs =
         vec![("producers", vec![0]), ("target_features", vec![0]), ("made-up", vec![1, 2, 3])];
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     fn customs(bytes: &[u8]) -> Vec<&str> {
         rocx_split::wasm::custom_sections(bytes).expect("sections read")
     }
@@ -438,13 +422,14 @@ fn custom_sections_are_left_behind_and_names_kept_when_asked() {
         ["linking", "reloc.CODE", "reloc.DATA", "name", "producers", "target_features", "made-up"]
     );
     let bare =
-        split(&module, &host, pages::listed, &Options { names: false, ..exact() }).expect("splits");
+        split(&module, Some(pages::listed), &Options { names: false, ..exact() }).expect("splits");
     let named = cut(&fixture, exact());
     for (bare, named) in
         bare.files().iter().zip(named.files()).filter(|(file, _)| file.0.ends_with(".wasm"))
     {
-        assert!(customs(&bare.1).is_empty());
-        assert_eq!(customs(&named.1), ["name"]);
+        let own = if bare.0 == "app.wasm" { vec![rocx_split::app::SECTION] } else { Vec::new() };
+        assert_eq!(customs(&bare.1), own);
+        assert_eq!(customs(&named.1), [own, vec!["name"]].concat());
         assert!(bare.1.len() < named.1.len());
     }
     // A chunk's names are its own functions' and those of what it imports.
@@ -470,7 +455,7 @@ fn a_module_with_nothing_to_move_comes_out_whole() {
     let page1 = same.function("page1", NO_ARGS, vec![Op::Call(shared)]);
     same.pages(&[page0, page1]);
     for (title, fixture, pages) in [("one", one, 1), ("none", none, 0), ("same", same, 2)] {
-        let (module, _) = fixture.build();
+        let module = fixture.build();
         let whole = Module::read(&module).expect("the module reads");
         // Under the rules a build uses, and with every piece a chunk.
         for options in [Options { names: true, ..Options::default() }, exact()] {
@@ -484,8 +469,10 @@ fn a_module_with_nothing_to_move_comes_out_whole() {
             assert!(split.manifest().lines().all(|line| line.is_empty()));
             let main = Module::read(&split.main).expect("main reads");
             assert_eq!(main.bodies.len(), whole.bodies.len());
-            assert_eq!(main.slots, whole.slots);
-            assert_eq!(main.table, whole.table);
+            let mut slots = whole.slots.clone();
+            slots.insert(whole.table.min, whole.imported_functions);
+            assert_eq!(main.slots, slots, "and the entries' place");
+            assert_eq!(main.table.min, whole.table.min + 1);
             assert_eq!(main.globals.len(), whole.globals.len());
             let names = |file: &Module| {
                 file.exports.iter().map(|export| export.name.to_string()).collect::<Vec<_>>()
@@ -550,10 +537,9 @@ fn data_moves_with_its_page_and_keeps_its_address() {
 #[test]
 fn the_pages_are_found_by_the_list_in_its_order() {
     let fixture = two_pages();
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     let read = Module::read(&module).expect("the module reads");
-    let host = defined_functions(&host).expect("the host reads").into_iter().collect();
-    let graph = Graph::of(&read, &host).expect("the graph");
+    let graph = Graph::of(&read).expect("the graph");
     let found = pages::listed(&read, &graph).expect("the pages");
     let function = |name: &str| {
         fixture.functions.iter().position(|function| function.name == name).expect(name) as u32
@@ -570,8 +556,8 @@ fn the_pages_are_found_by_the_list_in_its_order() {
     let main = Module::read(&split.main).expect("main reads");
     assert!(main.names.values().any(|name| *name == "last"));
     // A module that isn't a paged root's.
-    let (module, host) = two_pages_marked("not the marker at all").build();
-    let failed = split_error(&module, &host);
+    let module = two_pages_marked("not the marker at all").build();
+    let failed = split_error(&module);
     assert_eq!(failed, Error::Pages(Missing::Marker));
 }
 
@@ -589,10 +575,9 @@ fn a_mounted_trees_pages_come_after_the_apps_own_by_their_lists_number() {
         fixture
     };
     let fixture = trees([2, 4]);
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     let read = Module::read(&module).expect("the module reads");
-    let host_functions = defined_functions(&host).expect("the host reads").into_iter().collect();
-    let graph = Graph::of(&read, &host_functions).expect("the graph");
+    let graph = Graph::of(&read).expect("the graph");
     let found = pages::listed(&read, &graph).expect("the pages");
     let function = |name: &str| {
         fixture.functions.iter().position(|function| function.name == name).expect(name) as u32
@@ -608,12 +593,12 @@ fn a_mounted_trees_pages_come_after_the_apps_own_by_their_lists_number() {
         assert!(found[number].entries.contains(&function(name)), "page {number} is {name}");
     }
     // A list whose number isn't where the lists before it end.
-    let (module, host) = trees([3, 5]).build();
-    assert_eq!(split_error(&module, &host), Error::Pages(Missing::Tree(3)));
+    let module = trees([3, 5]).build();
+    assert_eq!(split_error(&module), Error::Pages(Missing::Tree(3)));
 }
 
-fn split_error(module: &[u8], host: &[u8]) -> Error {
-    match split(module, host, pages::listed, &exact()) {
+fn split_error(module: &[u8]) -> Error {
+    match split(module, Some(pages::listed), &exact()) {
         Ok(_) => panic!("it split"),
         Err(error) => error,
     }
@@ -622,30 +607,29 @@ fn split_error(module: &[u8], host: &[u8]) -> Error {
 #[test]
 fn what_the_splitter_relies_on_is_checked() {
     let fixture = two_pages();
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     // `call own0` in page0: the instruction, then function 1 in five bytes.
     let call = [0x10, 0x81, 0x80, 0x80, 0x80, 0x00];
     let at =
         module.windows(call.len()).position(|window| window == call).expect("the call is there");
     let mut short = module.clone();
     short[at + 3] = 0x00;
-    assert!(matches!(split_error(&short, &host), Error::Field { .. }));
+    assert!(matches!(split_error(&short), Error::Field { .. }));
     let mut other = module.clone();
     other[at + 1] = 0x82;
-    assert!(matches!(split_error(&other, &host), Error::Disagrees { .. }));
-    assert!(matches!(split_error(b"\0asm", &host), Error::Malformed { .. }));
+    assert!(matches!(split_error(&other), Error::Disagrees { .. }));
+    assert!(matches!(split_error(b"\0asm"), Error::Malformed { .. }));
     // A module without its relocations: main, as the splitter wrote it.
     let split = cut(&fixture, exact());
-    assert_eq!(split_error(&split.main, &host), Error::NoRelocations);
+    assert_eq!(split_error(&split.main), Error::NoRelocations);
 }
 
 #[test]
 fn a_plan_that_would_leave_a_page_short_fails_its_proof() {
     let fixture = two_pages();
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     let module = Module::read(&module).expect("the module reads");
-    let host = defined_functions(&host).expect("the host reads").into_iter().collect();
-    let graph = Graph::of(&module, &host).expect("the graph");
+    let graph = Graph::of(&module).expect("the graph");
     let pages = pages::listed(&module, &graph).expect("the pages");
     let function = |name: &str| {
         fixture.functions.iter().position(|function| function.name == name).expect(name)
@@ -784,4 +768,91 @@ fn a_page_loads_no_more_chunks_than_the_rule_says() {
             assert_eq!(said, "10 0 1 2 3 4");
         }
     }
+}
+
+#[test]
+fn a_module_that_isnt_an_apps_is_refused() {
+    let refused = |change: &dyn Fn(&mut Fixture)| {
+        let mut fixture = two_pages();
+        change(&mut fixture);
+        assert_eq!(split_error(&fixture.build()), Error::Unsupported(Unsupported::App));
+    };
+    refused(&|fixture| fixture.exports.retain(|(name, _)| *name != "roc_mount"));
+    refused(&|fixture| fixture.exports.retain(|(name, _)| *name != "roc_run"));
+    refused(&|fixture| fixture.globals[0].mutable = false);
+}
+
+#[test]
+fn an_app_is_one_file_when_no_pages_are_looked_for() {
+    let module = two_pages().build();
+    let whole = split(&module, None, &Options { names: true, ..exact() }).expect("it is written");
+    invariants(&module, &whole);
+    assert!(whole.chunks.is_empty() && whole.pages.is_empty());
+    assert_eq!(whole.files().len(), 1, "app.wasm, and no manifest");
+}
+
+/// An object of Roc's: `env.roc_alloc` wanted weakly, a function of its own beside it.
+fn object() -> Vec<u8> {
+    let mut out = b"\0asm\x01\0\0\0".to_vec();
+    let table = [2, 0, 0x11, 0, 0, 0x01, 1, 3, b'o', b'w', b'n'];
+    let mut linking = vec![7];
+    linking.extend(b"linking");
+    linking.extend([2, 8, table.len() as u8]);
+    linking.extend(table);
+    out.extend([0, linking.len() as u8]);
+    out.extend(linking);
+    out
+}
+
+#[test]
+fn an_objects_undefined_functions_become_imports_and_its_own_stay() {
+    let object = object();
+    let made = wanted(&object).expect("the object reads");
+    let changed: Vec<usize> = (0..object.len()).filter(|at| object[*at] != made[*at]).collect();
+    let [at] = changed[..] else { panic!("one byte changes: {changed:?}") };
+    assert_eq!((object[at], made[at]), (0x11, 0x10), "undefined, and no longer weak");
+}
+
+#[test]
+fn an_archives_object_is_found_whoever_wrote_it() {
+    let member = |name: &str, contents: &[u8]| {
+        let mut out =
+            format!("{name:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", 0, 0, 0, 644, contents.len())
+                .into_bytes();
+        out.extend(contents);
+        out.resize(out.len().next_multiple_of(2), b'\n');
+        out
+    };
+    let object = object();
+    // GNU's: a table of long names first. BSD's: the name before the contents, padded.
+    let gnu = [b"!<arch>\n".to_vec(), member("//", b"a_long_name.o/\n"), member("/0", &object)];
+    let bsd = [b"!<arch>\n".to_vec(), member("#1/8", &[b"app.o\0\0\0", &object[..]].concat())];
+    for archive in [gnu.concat(), bsd.concat()] {
+        assert_eq!(app::object(&archive), Ok(&object[..]));
+    }
+    assert!(app::object(b"!<arch>\n").is_err());
+    assert!(app::object(b"no archive").is_err());
+}
+
+/// An engine's wasm of `pages` of memory and `places` in its table, exported or not.
+fn engine(pages: u8, places: u8, exported: bool) -> Vec<u8> {
+    let mut out = b"\0asm\x01\0\0\0".to_vec();
+    out.extend([4, 4, 1, 0x70, 0, places, 5, 3, 1, 0, pages]);
+    if exported {
+        out.extend([7, 9, 2, 1, b'm', 2, 0, 1, b't', 1, 0]);
+    }
+    out
+}
+
+#[test]
+fn what_an_app_runs_over_ends_below_the_app() {
+    let highest = (app::DATA_AT / 65536) as u8;
+    let fits = app::fits(&engine(highest, 100, true)).expect("it fits");
+    assert!(fits.starts_with("engine-") && fits.len() == "engine-".len() + 16, "{fits}");
+    assert_ne!(Ok(fits), app::fits(&engine(highest, 101, true)), "named by its bytes");
+    assert_eq!(
+        app::fits(&engine(highest + 1, 100, true)),
+        Err(Error::Unsupported(Unsupported::Engine))
+    );
+    assert!(app::fits(&engine(1, 1, false)).is_err(), "its memory and table are given to the app");
 }

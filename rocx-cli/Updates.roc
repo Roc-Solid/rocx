@@ -5,6 +5,7 @@
 import pf.Cmd
 import pf.File
 import pf.Time
+import pf.Wasm
 import Android
 import Fs
 import Hosts
@@ -79,7 +80,8 @@ Updates := [].{
 			}
 		shared = [["web", "platform", "main.roc"], ["web", "platform", "Host.roc"], ["engine", "src", "hosted.rs"], ["native", "android", "app", "src", "dev", "rocx", "phone", "Calls.kt"]].map(|path| Fs.join([of.rocx].concat(path)))
 		own = Android.kotlin_files!(Fs.join([of.dir, "android"]))
-		var $said = [version]
+		# And where an app's wasm is in what runs it, which the phone's half was linked around.
+		var $said = [version, Wasm.layout!()]
 		for file in shared.concat(own) {
 			$said = $said.append(Fs.read_or_empty!(file))
 		}

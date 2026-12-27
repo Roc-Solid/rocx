@@ -6,6 +6,7 @@
 import pf.Cmd
 import pf.Env
 import pf.File
+import AppWasm
 import Build
 import Fs
 import Hosts
@@ -60,9 +61,21 @@ Native := [].{
 		if !Hosts.is_clone!(rocx) {
 			return Ok(Fs.join([native, "bin", name]))
 		}
+		Native.with_half!(rocx, program)?
 		_ = Hosts.run!(Hosts.rust_env!(Cmd.new("cargo").args(["build", "-q", "--release", "-p", Native.program_crate(program), "--bin", name]).cwd(native), rocx, Bool.False), "cargo build (${name})")?
 		Ok(Fs.join([native, "target", "release", name]))
 	}
+
+	## The runner runs apps, over what a phone has for them (`Hosts.half!`), which its build takes in.
+	with_half! : Str, Program => Try({}, [Failed(Str)])
+	with_half! = |rocx, program|
+		match program {
+			Runner => {
+				_ = Hosts.half!(rocx, Hosts.zig!(rocx))?
+				Ok({})
+			}
+			Css | Update => Ok({})
+		}
 
 	## What a release carries of them for `target`, into `<out>/bin/` (`rocx self-build --host
 	## phone-tools`): the Mac's runner on an Apple silicon Mac alone.
@@ -71,6 +84,7 @@ Native := [].{
 		native = Native.sources!(rocx)?
 		programs = if (target == Arm64Mac) [Css, Update, Runner] else [Css, Update]
 		for program in programs {
+			Native.with_half!(rocx, program)?
 			name = Native.program_name(program)
 			# A Linux one is linked by Rust's own linker, whatever this machine is: the hosts are libraries,
 			# which Roc links, so nothing else here links one.
@@ -108,24 +122,27 @@ Native := [].{
 		if (File.exists!(Fs.join([asked.client, "main.roc"]))) Ok({}) else Err(Failed("the app has no pages (routes/+page.rocx): there is nothing for a phone to show"))
 	}
 
-	## `client`'s program built for a phone at `out` (D-267), at `--opt=<opt>`: a WebAssembly module of
-	## the app's Roc alone. Its reports at their .rocx lines; warnings alone are shown.
+	## `client`'s program built for a phone (D-267), at `--opt=<opt>`: `app.wasm` in `out`, the app's Roc
+	## alone, as a browser has it, but whole: every page is in it. Its reports at their .rocx lines;
+	## warnings alone are shown.
 	module! : { rocx : Str, roc : Str, opt : Str, client : Str, out : Str } => Try({}, [Failed(Str)])
 	module! = |asked| {
-		base = Hosts.phone_platform!(asked.rocx, Hosts.zig!(asked.rocx))?
-		command = Cmd.new(asked.roc).args(["build"].concat(Hosts.phone_args!({ rocx: asked.rocx, base, main: Fs.join([asked.client, "main.roc"]), opt: asked.opt, out: asked.out }))).env("NO_COLOR", "1")
-		ran = match command.output!() {
-			Ok(done) => done
-			Err(CantStart(why)) => return Err(Failed("the app's Roc: ${why}"))
+		build! = |args| {
+			ran = match Cmd.new(asked.roc).args(["build"].concat(args)).env("NO_COLOR", "1").output!() {
+				Ok(done) => done
+				Err(CantStart(why)) => return Err(Failed("the app's Roc: ${why}"))
+			}
+			said = Remap.remap!(ran.stdout.concat(ran.stderr))
+			# 2: warnings alone.
+			if ran.code != 0 and ran.code != 2 {
+				return Err(Failed("${Text.trim_end(said)}\nthe app's Roc didn't build"))
+			}
+			if ran.code == 2 {
+				Term.note!(Text.trim_end(said))
+			}
+			Ok({})
 		}
-		said = Remap.remap!(ran.stdout.concat(ran.stderr))
-		# 2: warnings alone.
-		if ran.code != 0 and ran.code != 2 {
-			return Err(Failed("${Text.trim_end(said)}\nthe app's Roc didn't build"))
-		}
-		if ran.code == 2 {
-			Term.note!(Text.trim_end(said))
-		}
+		_ = AppWasm.app!({ zig: Hosts.zig!(asked.rocx), build! }, { program: Fs.join([asked.client, "main.roc"]), level: asked.opt, paged: Bool.False, out: asked.out, scratch: Fs.join([asked.out, "module"]) })?
 		Ok({})
 	}
 

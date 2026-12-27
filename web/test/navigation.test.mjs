@@ -16,7 +16,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, browserProgram, rocxBinary, renderPlatform, renderBuildFlags } from "../../test/repo.mjs";
+import { roc as findRoc, browserProgram, buildPagedWasm, buildWasm, rocxBinary, webEngine } from "../../test/repo.mjs";
 import { HOLD_STILL, eachEngine, launchEngine } from "./browser.mjs";
 import { serve } from "./serve.mjs";
 import { Engine } from "../engine.js";
@@ -43,24 +43,23 @@ function run(command, args) {
  * each <NoHydration>) and the browser's wasm. */
 if (!skip) {
 	run(rocxBinary(), ["generate", join(here, "nav"), "--client", join(out, "nav-client")]);
-	// On the tests' platform: the host with its `render` feature, so the server half renders each
-	// document as the server does (the engine's server mode, `renderToString`).
-	const platform = renderPlatform();
-	run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${join(out, "nav-server.wasm")}`, ...renderBuildFlags(join(here, "nav", "nav_server.roc"), platform), join(here, "nav", "nav_server.roc")]);
+	buildWasm(join(here, "nav", "nav_server.roc"), join(out, "nav-server.wasm"), { opt: "dev" });
 	// The browser's wasm, from its paged root (D-226: nav-client/paged.roc), which has no table of the
 	// app's pages: each document's bootstrap names its page, as the server half's root said it.
 	const program = browserProgram(join(out, "nav-client"));
-	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav.wasm")}`, ...renderBuildFlags(program, platform), program]);
+	buildWasm(program, join(out, "nav.wasm"));
 	// And the app from the root with the table (nav-client/main.roc, Generated/Root), which a phone
 	// builds and navigates by with the same engine: here in a browser's.
-	const tabled = join(out, "nav-client", "main.roc");
-	run(roc, ["build", "--target=wasm32", "--opt=size", `--output=${join(out, "nav-tabled.wasm")}`, ...renderBuildFlags(tabled, platform), tabled]);
-	// And the paged root's wasm cut by page (D-226), as rocx build cuts an app's (`rocx internal`'s
-	// `split`, on the tests' platform): main (app.wasm), the chunks and the manifest, in nav-split/.
-	rmSync(join(out, "nav-split"), { recursive: true, force: true });
-	const cut = spawnSync(rocxBinary(), ["internal"], { cwd: root, encoding: "utf8", env: { ...process.env, ROC: roc }, input: JSON.stringify({ fn: "split", args: [{ program, on: platform, out: join(out, "nav-split"), scratch: join(out, "nav-split-scratch"), level: "size" }] }) });
-	if (cut.status !== 0 || JSON.parse(cut.stdout).ok !== "cut") throw new Error(`the nav app's wasm wasn't cut by page:\n${cut.stdout}${cut.stderr}`);
+	buildWasm(join(out, "nav-client", "main.roc"), join(out, "nav-tabled.wasm"));
+	// And the paged root's wasm cut by page (D-226), as rocx build cuts an app's: main (app.wasm), the
+	// chunks and the manifest, in nav-split/.
+	if (buildPagedWasm(program, join(out, "nav-split")) === 0) throw new Error("the nav app's wasm wasn't cut by page");
 }
+
+/** What each runs over, in Node and on a page (rocx/engine.wasm): the engine with its server mode, so the
+ * server half renders each document as the server does (`renderToString`). */
+const engineWasm = skip ? "" : webEngine({ render: true });
+const over = skip ? null : readFileSync(engineWasm);
 
 /** The app's two roots, each a wasm the suite runs on (D-226). `paged`: what a browser gets, the
  * root with no table of the app's pages, started by the number its document names. `tabled`: the
@@ -195,12 +194,13 @@ function liveServer() {
  * itself; one to `/nowhere`, a path no endpoint has, with a 303 to A, as a browser's post gets.
  */
 async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
-	const server = await Engine.load(readFileSync(join(out, "nav-server.wasm")));
+	const server = await Engine.load(readFileSync(join(out, "nav-server.wasm")), { over });
 	const dir = mkdtempSync(join(tmpdir(), "rocx-nav-"));
 	const files = join(dir, base, "rocx");
 	mkdirSync(files, { recursive: true });
 	cpSync(join(web, "start.js"), join(files, "start.js"));
 	cpSync(join(web, "engine.js"), join(files, "engine.js"));
+	cpSync(engineWasm, join(files, "engine.wasm"));
 	// One wasm; or main and the chunks beside it, the manifest left out (a server reads it, no page).
 	if (split) for (const name of readdirSync(join(out, split))) if (name.endsWith(".wasm")) cpSync(join(out, split, name), join(files, name));
 	if (!split) cpSync(join(out, wasm), join(files, "app.wasm"));
@@ -215,7 +215,7 @@ async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
 		// Where the wasm is split, its chunks named on the bootstrap from the split's manifest, as the
 		// server writes them: by the number the root said, and none where it said none (D-253); with
 		// those of the `<Lazy>` parts it rendered, and the parts it may show (D-254).
-		let rendered = server.renderToString({ path: target, answers, manifest: split ? MANIFEST : null }).html;
+		let rendered = server.renderToString({ path: target, answers, manifest: split ? MANIFEST : null, engineWasm: "engine.wasm" }).html;
 		// The layout's region as one that read the server's data (D-120: `<!--nohydration:read-->`), what
 		// it says changing with each render.
 		if (site.regionsRead) rendered = rendered.replace("<!--nohydration-->", "<!--nohydration:read-->").replace('<p class="note">', `<p class="note">(${++site.renders}) `);
@@ -280,7 +280,7 @@ async function siteOf({ base = "/", wasm = "nav.wasm", split = null } = {}) {
 	/** The documents asked for (not files or reads), as a navigation (`x-rocx-navigate: 1`), a
 	 * prefetch (`preload`) or a load. */
 	// D-158: start.js loads engine.js beside it here (rocx build joins them into one file).
-	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|app\.wasm|chunk-[0-9a-f]{16}\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
+	site.documents = () => site.asked.filter(({ url }) => !/\/rocx\/(start\.js|engine\.js|(app|engine)\.wasm|chunk-[0-9a-f]{16}\.wasm|live)|\/api\/|\.css$/.test(url)).map(({ url, navigate }) => `${navigate === "preload" ? "preload" : navigate ? "navigate" : "load"} ${url}`);
 	return site;
 }
 
@@ -288,8 +288,8 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 	// The paged root built twice on the tests' platform: in one file (nav.wasm), and cut by page
 	// (nav-split/). Each page is rendered by the cut one from main and the chunks the manifest gives
 	// its number, no other instantiated.
-	const whole = await Engine.load(readFileSync(join(out, "nav.wasm")));
-	const split = await Engine.load(readFileSync(join(out, "nav-split", "app.wasm")), { chunks: { bytes: (name) => readFileSync(join(out, "nav-split", `${name}.wasm`)) } });
+	const whole = await Engine.load(readFileSync(join(out, "nav.wasm")), { over });
+	const split = await Engine.load(readFileSync(join(out, "nav-split", "app.wasm")), { over, chunks: { bytes: (name) => readFileSync(join(out, "nav-split", `${name}.wasm`)) } });
 	const rendered = (engine, given) => {
 		try {
 			const made = engine.renderToString(given);
@@ -309,8 +309,10 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 	// doesn't load: what the browser's tests of the split root load as it shows.
 	const parts = MANIFEST[numberOf("PageParts")];
 	assert.ok(partChunks(parts, SHEET).some((chunk) => !ownChunks(parts).includes(chunk) && !partChunks(parts, TALLY).includes(chunk)), `the sheet has a chunk of its own: ${parts}`);
-	// The root layout's glossary, main's code: every page may show it, and its code is a chunk of its own.
-	assert.ok(partChunks(parts, GLOSSARY).some((chunk) => !ownChunks(parts).includes(chunk)), `the glossary has a chunk of its own: ${parts}`);
+	// The root layout's glossary, main's code: every page may show it, and its code is a chunk a page
+	// doesn't load (but the parts page, whose own chunk it shares, both being small).
+	const home = MANIFEST[numberOf("PageRoot")];
+	assert.ok(partChunks(home, GLOSSARY).some((chunk) => !ownChunks(home).includes(chunk)), `the glossary's code is apart from the page's: ${home}`);
 	for (const [tag, path] of pages) {
 		const page = numberOf(tag);
 		const chunks = MANIFEST[page];
@@ -2082,12 +2084,12 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			// the chunks' data unwritten too, which reads as zeros: that no page runs before its chunks
 			// are in is what the loader and the split's proof are for.)
 			const emptied = async (tab) => {
-				await tab.eval(`(() => { const table = Object.values(window.ready.runtime.ex).find((each) => each instanceof WebAssembly.Table); window.filled = Array.from({ length: table.length }, (_, slot) => table.get(slot) !== null); })()`);
+				await tab.eval(`(() => { const table = window.ready.runtime.ex.__indirect_function_table; window.filled = Array.from({ length: table.length }, (_, slot) => table.get(slot) !== null); })()`);
 				await tab.click(page.link);
 				await tab.wait(`location.pathname === ${JSON.stringify(page.path)} && document.querySelector(${JSON.stringify(page.shown)})`);
 				await tab.eval("history.back()");
 				await tab.wait("location.pathname === '/nowhere' && document.querySelector('.error h1')");
-				return tab.eval(`(() => { const table = Object.values(window.ready.runtime.ex).find((each) => each instanceof WebAssembly.Table); let count = 0; for (let slot = 0; slot < table.length; slot++) if (table.get(slot) !== null && !window.filled[slot]) { table.set(slot, null); count++; } return count; })()`);
+				return tab.eval(`(() => { const table = window.ready.runtime.ex.__indirect_function_table; let count = 0; for (let slot = 0; slot < table.length; slot++) if (table.get(slot) !== null && !window.filled[slot]) { table.set(slot, null); count++; } return count; })()`);
 			};
 			const loose = await browser.page();
 			await loose.beforeEachDocument(`${HEARD.replace("window.rocxStrict = true;", "")}\ndocument.addEventListener("rocx:error", (event) => { (window.faults ??= []).push(event.detail); });`);

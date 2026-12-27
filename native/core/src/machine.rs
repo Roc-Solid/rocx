@@ -1,7 +1,8 @@
 //! The app's Roc on a phone (D-267): a WebAssembly module, run by an interpreter (wasmi) under the
-//! native engine. The module is what `rocx build --android` and `--ios` put in the app and what `rocx
-//! dev --android` serves: the app's compiled Roc with native/module, which has its memory and passes
-//! each hosted function on.
+//! native engine. The app is what `rocx build --android` and `--ios` put in the app and what `rocx
+//! dev --android` serves: its compiled Roc alone, `app.wasm`, as a browser has it (D-279). It runs over
+//! this host's half of it, native/module (`HALF`), which has its memory, its table and its stack and
+//! passes each hosted function on. The two are one module here.
 //!
 //! A call into Roc is a call into the module (`rocx_mount`, `rocx_run`); each hosted function comes
 //! back as an import from `rocx`, written by native/bridge over the engine's (`imports`). A box
@@ -53,6 +54,10 @@ struct Passed {
 
 type Now = StoreContextMut<'static, Passed>;
 
+/// native/module, linked into a wasm of its own (rocx-cli/Hosts.roc's `half!`): build.rs takes it in,
+/// empty where cargo alone built this crate (its tests).
+static HALF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/half.wasm"));
+
 thread_local! {
     static NOW: Cell<Option<NonNull<Now>>> = const { Cell::new(None) };
 }
@@ -71,14 +76,72 @@ struct Module {
 /// Loads an app's module, for `start` or `restart` to run: in place of the last one, whose engine
 /// must be gone (`restart` lets go of it first). Why not, when it isn't an app this host runs.
 pub(crate) fn load(wasm: &[u8]) -> Result<(), String> {
+    if HALF.is_empty() {
+        return Err(
+            "this host was built without its half of an app: rocx builds it (`rocx self-build \
+                    --host phone`), then this host"
+                .into(),
+        );
+    }
     let module =
-        Module::load(wasm).map_err(|why| format!("the app's module didn't load: {why}"))?;
+        Module::load(HALF, wasm).map_err(|why| format!("the app's module didn't load: {why}"))?;
     roc::set_machine(Rc::new(module));
     Ok(())
 }
 
+/// What an app says it needs (its section `rocx.app`, split/src/app.rs): the memory's pages, the
+/// table's places, and the places of `roc_mount` and `roc_run`, each a LEB128 number.
+fn said(app: &wasmi::Module) -> Option<[u32; 4]> {
+    let section = app.custom_sections().find(|section| section.name() == "rocx.app")?;
+    let mut bytes = section.data().iter();
+    let mut numbers = [0u32; 4];
+    for number in &mut numbers {
+        let mut shift = 0;
+        loop {
+            let byte = *bytes.next()?;
+            *number |= u32::from(byte & 127).checked_shl(shift)?;
+            shift += 7;
+            if byte & 128 == 0 {
+                break;
+            }
+        }
+    }
+    Some(numbers)
+}
+
+/// The app in, over `half`: its memory and table grown to what the app says it needs before
+/// anything of `half`'s runs (its allocator takes the memory after what is there), then the app with
+/// `half`'s exports, and its entries' places given to `half`.
+fn beside(
+    store: &mut Store<Passed>,
+    linker: &mut Linker<Passed>,
+    half: wasmi::Instance,
+    memory: Memory,
+    app: &wasmi::Module,
+) -> Result<(), wasmi::Error> {
+    let [pages, places, mount, run] = said(app).ok_or_else(|| {
+        wasmi::Error::new("it isn't one this version of rocx runs: another version's built it")
+    })?;
+    let table = half
+        .get_table(&*store, "__indirect_function_table")
+        .ok_or_else(|| wasmi::Error::new("its half has no table"))?;
+    let more = u64::from(pages).saturating_sub(memory.size(&*store));
+    memory.grow(&mut *store, more)?;
+    let more = u64::from(places).saturating_sub(table.size(&*store));
+    table.grow(&mut *store, more, wasmi::Ref::Func(wasmi::Nullable::Null))?;
+    let given: Vec<(String, wasmi::Extern)> = half
+        .exports(&*store)
+        .map(|export| (export.name().to_string(), export.into_extern()))
+        .collect();
+    for (name, item) in given {
+        linker.define("env", &name, item)?;
+    }
+    linker.instantiate_and_start(&mut *store, app)?;
+    half.get_typed_func::<(u32, u32), ()>(&*store, "rocx_entries")?.call(&mut *store, (mount, run))
+}
+
 impl Module {
-    fn load(wasm: &[u8]) -> Result<Module, wasmi::Error> {
+    fn load(half: &[u8], app: &[u8]) -> Result<Module, wasmi::Error> {
         let mut config = Config::default();
         config
             // Each function made ready when it is first called: an app starts with few of its own.
@@ -86,18 +149,20 @@ impl Module {
             .set_max_recursion_depth(DEEPEST)
             .set_max_stack_height(STACK);
         let engine = Engine::new(&config);
-        let module = wasmi::Module::new(&engine, wasm)?;
+        let app = wasmi::Module::new(&engine, app)?;
+        let half = wasmi::Module::new(&engine, half)?;
         let mut linker = Linker::new(&engine);
         by_hand(&mut linker)?;
         imports::link(&mut linker)?;
         let mut store = Store::new(&engine, Passed::default());
-        let instance = linker.instantiate_and_start(&mut store, &module)?;
+        let instance = linker.instantiate_and_start(&mut store, &half)?;
         let missing = |what: &str| wasmi::Error::new(format!("it has no {what}"));
         let memory = instance.get_memory(&store, "memory").ok_or_else(|| missing("memory"))?;
         let stack = instance
             .get_global(&store, "__stack_pointer")
             .ok_or_else(|| missing("__stack_pointer"))?;
         store.data_mut().memory = Some(memory);
+        beside(&mut store, &mut linker, instance, memory, &app)?;
         Ok(Module {
             memory,
             stack,
@@ -369,15 +434,31 @@ mod imports {
 mod tests {
     use super::*;
 
-    /// A module that stands in for an app's: `mount` and `run` are the bodies of its two calls
-    /// (`run`'s box is `$box`), beside what every app's module has.
+    /// An app that does nothing, and needs a page of memory and a place in the table.
+    const NO_APP: &str = r#"(module (@custom "rocx.app" "\01\01\00\00"))"#;
+
+    fn wasm(text: &str) -> Vec<u8> {
+        wat::parse_str(text).unwrap()
+    }
+
+    /// A half that stands in for native/module: `mount` and `run` are the bodies of its two calls
+    /// (`run`'s box is `$box`), beside what the half has.
     fn stand_in(mount: &str, run: &str) -> Module {
-        let text = format!(
+        Module::load(&wasm(&half(mount, run)), &wasm(NO_APP)).unwrap()
+    }
+
+    fn half(mount: &str, run: &str) -> String {
+        format!(
             r#"(module
                 (import "rocx" "answer" (func $answer (param i32 i32)))
                 (import "rocx" "crashed" (func $crashed (param i32 i32)))
                 (import "rocx" "take" (func $take (param i32)))
                 (memory (export "memory") 1)
+                (table (export "__indirect_function_table") 1 funcref)
+                (type $entry (func (result i32)))
+                (global $entry (mut i32) (i32.const 0))
+                (func (export "rocx_entries") (param i32 i32) (global.set $entry (local.get 0)))
+                (func (export "roc_eight") (result i32) (i32.const 8))
                 (global $sp (export "__stack_pointer") (mut i32) (i32.const 4096))
                 (global $let_go (export "let_go") (mut i32) (i32.const 0))
                 (data (i32.const 8) "hello")
@@ -394,8 +475,26 @@ mod tests {
                     unreachable)
                 (func (export "rocx_unwound") (result i32) (i32.const 7))
                 (func (export "rocx_reclaim") (param i32) (global.set $let_go (local.get 0))))"#
-        );
-        Module::load(&wat::parse_str(text).unwrap()).unwrap()
+        )
+    }
+
+    #[test]
+    fn an_app_runs_over_its_half() {
+        // The app writes in a page past the half's own, puts its entry in a place past the half's, and
+        // calls what the half gives it.
+        let app = r#"(module
+            (import "env" "memory" (memory 3))
+            (import "env" "__indirect_function_table" (table 200 funcref))
+            (import "env" "__stack_pointer" (global (mut i32)))
+            (import "env" "roc_eight" (func $eight (result i32)))
+            (elem (i32.const 199) func $mount)
+            (data (i32.const 131080) "the app's")
+            (func $mount (result i32) (i32.add (i32.const 131072) (call $eight)))
+            (@custom "rocx.app" "\03\c8\01\c7\01\00"))"#;
+        let mount =
+            "(call $answer (call_indirect (type $entry) (global.get $entry)) (i32.const 9))";
+        let module = Module::load(&wasm(&half(mount, "")), &wasm(app)).unwrap();
+        assert_eq!(module.mount().ok().unwrap(), "the app's");
     }
 
     const HELLO: &str = "(call $answer (i32.const 8) (i32.const 5))";
@@ -481,10 +580,15 @@ mod tests {
 
     #[test]
     fn what_isnt_an_app_isnt_loaded() {
-        assert!(load(b"not a module").unwrap_err().starts_with("the app's module didn't load: "));
-        let other = wat::parse_str(r#"(module (memory (export "memory") 1))"#).unwrap();
-        assert!(load(&other).unwrap_err().contains("it has no __stack_pointer"));
-        let asks = wat::parse_str(r#"(module (import "rocx" "no_such" (func)))"#).unwrap();
-        assert!(load(&asks).unwrap_err().contains("no_such"));
+        let refused = |app: &[u8]| match Module::load(&wasm(&half("", "")), app) {
+            Err(why) => why.to_string(),
+            Ok(_) => panic!("it loaded"),
+        };
+        refused(b"not a module");
+        let other = refused(&wasm(r#"(module (memory (export "memory") 1))"#));
+        assert!(other.contains("it isn't one this version of rocx runs"), "{other}");
+        let asks =
+            r#"(module (import "env" "no_such" (func)) (@custom "rocx.app" "\01\01\00\00"))"#;
+        assert!(refused(&wasm(asks)).contains("no_such"));
     }
 }

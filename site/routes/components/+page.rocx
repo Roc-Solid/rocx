@@ -597,8 +597,8 @@ view! = |_|
 				</li>
 				<li>
 					<strong>Only the page's tree runs</strong>: without the shelf, its endpoint isn't read. The answers
-					go at the end of the page, beside <code>/rocx/start.js</code>, which loads the app's wasm (the
-					engine in it) and hydrates. Every page loads the same wasm, with every page's components.
+					go at the end of the page, beside <code>/rocx/start.js</code>, which loads the engine's wasm and
+					the app's, and hydrates.
 				</li>
 				<li>
 					<strong>What never changes in the browser goes in a <code>{"<NoHydration>"}</code></strong>: prose,

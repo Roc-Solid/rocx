@@ -20,12 +20,12 @@ right.
   App, Root, Styles); the browser's copy (main.roc, static/rocx/start.js, the stylesheet; with
   two or more pages, paged.roc and Generated/Paged, D-226)
      │                               │                               │
-     │ roc build, native             │ roc build, wasm32             │ roc build, wasm32
+     │ roc build, native             │ roc build, wasm32: app.wasm, the app's Roc alone (D-279)
      ▼                               ▼                               ▼
-  the server                      app.wasm                        a phone app
-  the app + server/platform       the app + web/platform          app.wasm (native/module), run by
-  + server/host (Rust: HTTP,      + web/host (rocx-engine         rocx-engine + native/core
-  databases, live) + rocx-engine  for wasm32) + web/memory        + a shell (Android, iOS), native
+  the server                      a page                          a phone app
+  the app + server/platform       app.wasm over engine.wasm       app.wasm over native/module, run by
+  + server/host (Rust: HTTP,      (web/host: rocx-engine for      rocx-engine + native/core
+  databases, live) + rocx-engine  wasm32, + web/memory)           + a shell (Android, iOS), native
   in its server mode                 ▲  run by start.js              ▲
      │                               │  (web/engine.js,              │
      │                               │  web/start.js)                │
@@ -97,13 +97,15 @@ made once), `respond!`, the database, migrations, actors, the log's format, plug
 **The browser platform** (`web/`, `web/README.md`). The modules components are written with
 (`Html`, `Solid`, `Router`, `Endpoint`, `Browser`…), most of them shared: each build
 copies them into `server/platform` (`Hosts.roc`'s `shared_modules`; git ignores the copies), so
-edit them in `web/platform`. An app's page is one wasm module: the app's Roc linked with `web/host`, which is
-rocx-engine built for wasm32 with no std, its memory `web/memory` (rocx-memory). On the page,
+edit them in `web/platform`. An app's page is two wasm modules (D-279): the
+engine's, `web/host`, which is rocx-engine built for wasm32 with no std, its memory `web/memory`
+(rocx-memory); and `app.wasm`, the app's Roc alone, which runs over it, in its memory and table, each
+calling the other directly. On the page,
 `web/engine.js` applies the engine's changes to the DOM, hydrates the server's HTML and does what
-only a browser can (requests, streams, timers, history, focus); `web/start.js` loads the wasm.
-rocx's build puts both in one file, `/rocx/start.js`. Where the app has two or more pages, `rocx
-build` serves that module cut by page (D-226, "The build and what it makes" below): `app.wasm`
-with the engine and what every page uses, and chunks with the code only some pages reach.
+only a browser can (requests, streams, timers, history, focus); `web/start.js` loads the two.
+rocx's build puts both scripts in one file, `/rocx/start.js`. Where the app has two or more pages, `rocx
+build` serves the app's module cut by page (D-226, "The build and what it makes" below): `app.wasm`
+with what every page uses, and chunks with the code only some pages reach.
 
 **rocx-engine** (`engine/`, D-158). One engine runs an app's components everywhere: in the
 browser, on the phones, and in the server's render. It keeps the signals, memos, effects and
@@ -125,8 +127,8 @@ request, a stream, a timer, the clock, a log line, focus and scroll, `Browser.ca
 | The server's render | `Server`, `server/host/src/render.rs` | written as HTML (`engine/src/server.rs`, its server mode) |
 
 The engine's optional parts are cargo features (`nav`, `live`, `motion`, `drag`, `point`,
-`frames`, `forms`, `files`, `templates`, and web/host's `lazy`): a release's wasm is linked with
-only those the app's code uses, and start.js keeps only the page code they reach
+`frames`, `forms`, `files`, `templates`, and web/host's `lazy`): a release's engine is built with
+only those the app's code uses, and linked with only the functions its wasm calls, and start.js keeps only the page code they reach
 (`rocx-cli/Static.roc`, `Shake.roc`).
 
 **Phones** (`native/`, an experiment; `native/README.md`). The app's browser program,
@@ -198,15 +200,17 @@ subscribed (`Trace.take!`): `server/host/src/trace.rs`, in the call's context.
 
 ## A page's life in the browser
 
-1. **Load.** `start.js` fetches `app.wasm` with its own `?v=` (both kept a year by the browser) and
-   calls `Engine.load`, then `hydrateDocument`. Where the wasm is split by page (D-226), the
+1. **Load.** `start.js` fetches `app.wasm` with its own `?v=` (both kept a year by the browser) and the
+   engine's wasm, `engine-<hash>.wasm`, named by its bytes, which a deploy of the app leaves as it was
+   (D-279), and calls `Engine.load`, which instantiates the engine, makes the room in its memory and
+   table that the app's wasm says it needs, and instantiates the app over them; then `hydrateDocument`. Where the wasm is split by page (D-226), the
    document's bootstrap names the page's number and its chunks (`data-page`, `data-chunks`):
    start.js fetches them with `app.wasm`, and each is instantiated over main's memory and table
    before the page hydrates. Every document of such an app has `data-chunks`, empty for a path no
    page has (D-253): it is how start.js knows to give the engine a loader for the next pages. A
    chunk that can't be fetched leaves the page as the server rendered it, and says so
    (`rocx:error`).
-2. **Mount.** engine.js reads the answers and the flash out of the page and calls the wasm's
+2. **Mount.** engine.js reads the answers and the flash out of the page and calls the engine's
    `rocx_start`. The engine runs the browser's `main!` (`Root.view!`) and builds its document; each
    read finds its answer in what the server sent, so nothing is asked for again.
 3. **Hydrate.** The engine's first render isn't applied: engine.js walks the engine's document
@@ -251,9 +255,12 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   which the browser's wasm is built from (D-226: the document names its page, and the browser's
   root has no table of the pages, only a list with a boxed function for each); `main.roc` is what
   a phone builds.
-- **The split** (D-226): `rocx build` cuts that wasm by page with a crate of its own (`split/`,
-  linked into rocx's host), from a module it links itself with Zig's wasm-ld (a release carries
-  the linker, `bin/zig`): `rocx/app.wasm` is main, `rocx/chunk-<hash>.wasm` the code and data only
+- **An app's wasm** (D-279, `rocx-cli/AppWasm.roc`): `roc build` writes the app's object alone, which rocx
+  links itself with Zig's wasm-ld (a release carries the linker, `bin/zig`), its relocations kept, at
+  places in the memory and the table above the engine's; the splitter (`split/`, a crate linked into
+  rocx's host) writes it as `app.wasm`, which says how much room it needs. Every command builds it so:
+  a browser's and a phone's are the same file for an app of one page.
+- **The split** (D-226): `rocx build` has the splitter cut a browser's by page: `rocx/app.wasm` is main, `rocx/chunk-<hash>.wasm` the code and data only
   some pages reach, `rocx/pages.txt` which chunks each page loads (at most three; a chunk every
   page would load is main's). The splitter proves, before it writes anything, that no page can
   reach code or data it hasn't loaded. The server reads the manifest as it starts and writes a
@@ -274,22 +281,24 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   `.rocx` line (with `--fix`, first the rewrites off removed APIs, D-190). It compiles nothing, so a bug only an optimized build meets shows in
   `rocx build` alone (`just examples-release`).
 - **`rocx build`**: the build to deploy. `dist/server`, built `--opt=speed --specialize=no` on a
-  host with the database engine the program names alone, and `dist/static`, with the wasm built
-  `--opt=size --specialize=yes` on the engine's features the app uses (there is no second try: a
+  host with the database engine the program names alone, and `dist/static`, with the app's wasm built
+  `--opt=speed --specialize=yes` (there is no second try: a
   build the compiler can't specialize fails, and says so), cut by page where the app has two or
-  more, and start.js minified and shaken to match, each file that compresses
+  more, the engine's with the features and functions it uses, and start.js minified and shaken to match, each file that compresses
   with a brotli copy and a gzip copy beside it, which the server sends a browser that takes brotli,
   or else gzip (D-225, D-229). `--opt`
   sets both levels.
   `--image` writes a container image (no Dockerfile), `--static` every page as a file (the server
   started only to render them), `--target` another machine.
 - **The hosts**, which rocx builds when their Rust changed (`rocx-cli/Hosts.roc`):
-  `server/host` as `server/platform/targets/<target>/libhost.a`; `web/host` as the relocatable
-  object Roc links into the wasm (`web/platform/targets/wasm32/host.wasm`, by `zig wasm-ld -r`),
-  once per feature set for a release; `cli/host` for rocx itself.
+  `server/host` as `server/platform/targets/<target>/libhost.a`; `web/host` as a relocatable
+  object (`web/platform/targets/wasm32/host.wasm`, by `zig wasm-ld -r`; once per feature set for a
+  release), and the engine's wasm linked from it, whole (`engine.wasm` beside it, for `rocx dev` and the
+  tests) or for one app's release; `native/module` as the module a phone has in place of it; `cli/host`
+  for rocx itself.
 - **Phones**: `rocx build --android` and `--ios` (D-265; `rocx-cli/Android.roc`, `Ios.roc`) build the
-  browser's copy as a module (`app.wasm`, D-267, on web/platform with `native/module` for its host) and
-  the native host, and package the two (an APK, or with `--aab` an app bundle for Google Play, D-278; a bundle
+  browser's copy as a module (`app.wasm`, D-267, as a browser's is built) and
+  the native host, which has in it what that runs over (`native/module`), and package the two (an APK, or with `--aab` an app bundle for Google Play, D-278; a bundle
   for the simulator); `--no-server`
   builds an app that has none. `--updates` builds an Android app that takes updates over the air (D-268),
   and `--update` writes one (`rocx-cli/Updates.roc`; the phone's half is `native/core/src/updates.rs`, which also
@@ -311,7 +320,8 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
 | How the page changes the DOM, hydrates, navigates | `web/engine.js`, `engine/src/nav.rs`, `web/host/src/lib.rs` |
 | The server's HTTP, databases, channels, actors | `server/host/src/`, `server/platform/`; `server/README.md` |
 | A page's HTML on the server | `engine/src/server.rs`, `server/host/src/render.rs` |
-| How the browser's wasm is cut by page and by `<Lazy>` part, served and loaded (D-226, D-254) | `split/src/` (the parts in `pages.rs`, the planner in `plan.rs`, its proof in `proof.rs`), `rocx-cli/Static.roc` (`split!`, `linked!`), `Routes.roc` (the paged root); `server/host/src/http.rs` (`MANIFEST`, the page question); `web/engine.js` (the lines marked `//#split`) |
+| How an app's wasm is linked over the engine's (D-279) | `rocx-cli/AppWasm.roc`, `Hosts.roc` (`link_over!`), `split/src/app.rs`; `web/engine.js` (`load`, `room`), `native/core/src/machine.rs` |
+| How the browser's wasm is cut by page and by `<Lazy>` part, served and loaded (D-226, D-254) | `split/src/` (the parts in `pages.rs`, the planner in `plan.rs`, its proof in `proof.rs`), `rocx-cli/AppWasm.roc`, `Static.roc` (`browser!`), `Routes.roc` (the paged root); `server/host/src/http.rs` (`MANIFEST`, the page question); `web/engine.js` (the lines marked `//#split`) |
 | A phone | `native/core/src/`, `native/android/`, `native/ios/`; `native/README.md` |
 | A package | `packages/<name>/`: its README, PROPOSALS.md and docs page |
 | `rocx` commands, builds, hosts | `rocx-cli/main.roc`, `Dev.roc`, `Release.roc`, `Static.roc`, `Hosts.roc`; `cli/` |
@@ -339,7 +349,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-091 One memory for the web platform's two hosts (changed by D-158)
 - D-112 Hydrating passes over an extension's elements; a mismatch names its node (changed by D-263)
 - D-148 The page's own files are kept by the browser: start.js names a version, `?v=`
-- D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render
+- D-158 One engine for every front end: rocx-engine in the browser, on the phones and in the server's render (changed by D-279)
 - D-159 `Browser.ask!`, a call that answers; packages/local keeps signals on the device (changed by D-177 and D-270)
 - D-164 `Browser.languages!`: the device's languages, for an app with no server to pick its own (changed by D-247)
 - D-196 The engine's memory: what a page has the most of fits the allocator's slots
@@ -348,8 +358,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-205 The engine is built for speed in a browser, the rest of its host for size
 - D-206 The browser's allocator has four sizes to a doubling, on pages the sizes share (changed by D-232)
 - D-221 A Roc crash in the browser tells the page, so an app's error reporting sees it
-- D-226 An app's browser wasm is split by page (changed by D-228, D-253 and D-254)
-- D-228 A page's `<head>` preloads its wasm
+- D-226 An app's browser wasm is split by page (changed by D-228, D-253, D-254 and D-279)
+- D-228 A page's `<head>` preloads its wasm (changed by D-279)
 - D-232 A `.map`'s keys are made unique by the engine
 - D-233 The engine reads an event's value into its record
 - D-253 A split app's every document says its wasm is split, a path no page has with no chunks
@@ -358,6 +368,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-270 `Storage` is what the device keeps; files a server keeps are packages/file-storage
 - D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app (changed by D-273)
 - D-273 A page shows a list kept on the device as a signal
+- D-279 An app's wasm is its Roc alone: the engine is a wasm of its own in the browser, and a phone runs the same file
 
 ### Components and signals (Solid 2.0)
 
@@ -568,7 +579,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-104 A release's host has the app's database engine alone, and no debug info (changed by D-222)
 - D-107 `rocx build` is the build to deploy; `rocx generate` writes the code; a CLI that draws its steps (changed by D-172 and D-265)
 - D-108 rocx's rules for coding agents: a block in the app's AGENTS.md, a guide in each version
-- D-111 A dev server says where to go, a log line easier to read, and the build level a flag (changed by D-113 and D-143)
+- D-111 A dev server says where to go, a log line easier to read, and the build level a flag (changed by D-113, D-143 and D-279)
 - D-115 The fork on upstream's main: `rocx-fixes-5`, and `rocx --version` names its compiler (changed by D-157 and D-179)
 - D-157 The pin moves to `rocx-fixes-7`: three more fixes, on upstream's newest main (changed by D-179)
 - D-166 Every browser test in both engines: `eachEngine`, and a driver whose two pages do the same
@@ -615,13 +626,13 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-161 A phone's views are named for screen readers by their elements' `aria-label`
 - D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 - D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
-- D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine
+- D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine (changed by D-279)
 - D-268 An Android app takes updates over the air: signed files at an address its build names (changed by D-275)
 - D-269 One file says what an app is on both phones: `mobile.properties`
 - D-272 A phone's app has a version, and an APK is signed with the app's own key
 - D-275 An app that no update can reach is told that a newer one is there
 - D-276 An app's icon on phones is one square PNG
-- D-277 An installed rocx builds Android apps: a release carries the phones' half built
+- D-277 An installed rocx builds Android apps: a release carries the phones' half built (changed by D-279)
 - D-278 An app bundle for Google Play is an APK's parts in another zip: `rocx build --android --aab`
 
 <!-- end of the decisions index -->

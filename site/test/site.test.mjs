@@ -11,10 +11,10 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { cpus, loadavg, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { appWasm, build, CLIENT_OPT, clientStatic, nativePage, out, pageFile, prerender, roc, root, ROUTES, STATIC_GETS, startServer, underBase } from "../build.mjs";
-import { browserProgram, hasRust, renderBuildFlags, renderPlatform, rocxBinary } from "../../test/repo.mjs";
+import { appWasm, build, clientStatic, engineWasm, nativePage, out, pageFile, prerender, roc, root, ROUTES, STATIC_GETS, startServer, underBase } from "../build.mjs";
+import { browserProgram, buildPagedWasm, buildWasm, hasRust, webEngine } from "../../test/repo.mjs";
 import { platformReference, referenceBlocks as blocks, undocumented } from "../../rocx-cli/rocx.mjs";
 import { exampleNames, factsFile as exampleFacts } from "../example-apps.mjs";
 // D-158: the engine's page side: renderToString renders in the
@@ -63,7 +63,7 @@ const AWAKE = "document.documentElement.hasAttribute('data-hydrated')";
  * its icon and site.js, the audio plugin's script (the player, D-051), and start.js, the runtime
  * and the wasm (under `base`); anything else would be the page asking the server. */
 // D-158: start.js holds the engine's page side; no runtime.js.
-const loads = (base = "/") => ["site.css", `rocx/${sheet}`, "favicon.svg", "site.js", "rocx/plugins/audio/audio.js", "rocx/start.js", "rocx/app.wasm"].map((file) => `${base}${file}`);
+const loads = (base = "/") => ["site.css", `rocx/${sheet}`, "favicon.svg", "site.js", "rocx/plugins/audio/audio.js", "rocx/start.js", "rocx/app.wasm", `rocx/${basename(engineWasm())}`].map((file) => `${base}${file}`);
 
 /** The chunks of the site's wasm a page's document names (its bootstrap's `data-chunks`, D-226: the
  * wasm is split by page), as the files it loads beside main, under `base`. */
@@ -285,7 +285,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 			assert.deepEqual(page.console, [], `${route} logged nothing`);
 			assert.deepEqual(page.errors, [], `${route} threw nothing`);
 			const fetched = await asked(page);
-			assert.ok(fetched.includes("/rocx/app.wasm"), `${route}: every page fetches the wasm`);
+			for (const file of ["app.wasm", basename(engineWasm())]) assert.equal(fetched.filter((path) => path === `/rocx/${file}`).length, 1, `${route}: every page fetches ${file}, once`);
 			// The wasm is split by page (D-226): main, and the chunks the page's document names, each
 			// once, three at most, and no other page's.
 			const own = await chunksNamed(page);
@@ -399,7 +399,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.match(woke, /^hydrated with the page in .* ms/);
 		assert.ok(woke.includes("read GET /api/echo/hello from the page: not asked"), woke);
 		const fetched = await page.eval("performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname).filter((path) => path.endsWith('.wasm'))");
-		assert.deepEqual(fetched.sort(), ["/rocx/app.wasm", ...(await chunksNamed(page))].sort(), "main, and the chunks this page's document names (D-226): no other wasm");
+		assert.deepEqual(fetched.sort(), ["/rocx/app.wasm", `/rocx/${basename(engineWasm())}`, ...(await chunksNamed(page))].sort(), "main, the engine it runs over (D-279), and the chunks this page's document names (D-226): no other wasm");
 		await page.click(`${echo} > button:nth-of-type(2)`);
 		await page.wait(`document.querySelector('${echo} output').textContent === 'Echo: hello'`, 3000);
 		assert.deepEqual(await echoCalls(), [], "a click reads an answer the page came with");
@@ -1856,7 +1856,7 @@ test("the static build is every page as the server answers it, and what the page
 	for (const route of STATIC_GETS) {
 		assert.equal(readFileSync(join(dir, route.slice(1)), "utf8"), await (await fetch(`${site.url}${route}`)).text(), route);
 	}
-	for (const asset of ["rocx/start.js", "rocx/app.wasm", "site.js"]) {
+	for (const asset of ["rocx/start.js", "rocx/app.wasm", `rocx/${basename(engineWasm())}`, "site.js"]) {
 		assert.ok(readFileSync(join(dir, asset)).length > 0, asset);
 	}
 	// Which rocx the copy describes, in its pages as they were rendered (D-187), and the page it leads to.
@@ -1877,6 +1877,8 @@ test("the static build is every page as the server answers it, and what the page
 	for (const file of ["start.js", "app.wasm"]) {
 		assert.equal((await fetch(`${site.url}/rocx/${file}?v=${version}`)).headers.get("cache-control"), "public, max-age=31536000, immutable", file);
 	}
+	// The engine's too, by its name alone (D-279).
+	assert.equal((await fetch(`${site.url}/rocx/${basename(engineWasm())}`)).headers.get("cache-control"), "public, max-age=31536000, immutable");
 });
 
 // The platform's reference (/platform/reference) is read from the platform's modules
@@ -1985,16 +1987,16 @@ describe("the static build for GitHub Pages", { skip }, () => {
 	});
 
 	test("files alone, under /rocx/, each the page the browser's build renders, byte for byte outside its <NoHydration>s", async () => {
-		const runtime = await Engine.load(renderWasm());
+		const runtime = await Engine.load(renderWasm(), { over: renderEngine() });
 		for (const route of [...ROUTES, "/404"]) {
 			const html = readFileSync(join(files, route === "/404" ? "404.html" : pageFile(route)), "utf8");
 			assert.deepEqual(html.match(/\s(?:href|src|action)="\/(?!rocx\/|\/)[^"]*"/g), null, `${route}: every URL under /rocx/`);
 			assert.ok(html.slice(0, html.indexOf("</head>")).includes(sheetLink("/rocx/")), `${route}: the app's stylesheet under /rocx/ too`);
 			// The file is what the browser's build renders (decision D), its URLs under the base too,
 			// byte for byte outside its <NoHydration>s, from the answers and regions it has
-			// (D-158: the build on the tests' platform, `renderWasm`).
+			// (D-158: the build over the tests' engine, `renderWasm`).
 			const answers = JSON.parse(/<script type="application\/json" class="rocx-answers">(.*?)<\/script>/.exec(html)[1]);
-			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html), page: Engine.pageOf(html), chunks: Engine.chunksOf(html) }).html;
+			const rendered = runtime.renderToString({ path: route, answers, regions: Engine.regionsOf(html), scripts: SCRIPTS, version: Engine.versionOf(html), page: Engine.pageOf(html), chunks: Engine.chunksOf(html), engineWasm: Engine.engineOf(html) }).html;
 			assert.equal(outsideRegions(rendered, (part) => underBase(part, "/rocx/")), html, `${route}, as files`);
 		}
 		const styles = await fetch(`${pages.url}/rocx/rocx/${sheet}`);
@@ -2075,39 +2077,32 @@ function outsideRegions(html, change) {
 		.join("");
 }
 
-/** The browser's half built again on the tests' platform (web/host's `render` feature: the engine's
- * server mode in its wasm, which app.wasm, as the site ships it, leaves out), once: its bytes. */
-let rendered;
-function renderWasm() {
-	if (rendered) return rendered;
-	const main = browserProgram(join(out, "client"));
-	const file = join(dir, "render.wasm");
-	const built = spawnSync(roc(), ["build", "--target=wasm32", ...CLIENT_OPT, `--output=${file}`, ...renderBuildFlags(main), main], { encoding: "utf8" });
-	assert.equal(built.status, 0, `${built.stdout}${built.stderr}`);
-	rendered = readFileSync(file);
-	return rendered;
-}
+/** The tests' engine, with its server mode, which the site's own leaves out: its bytes. */
+let renderOver;
+const renderEngine = () => (renderOver ??= readFileSync(webEngine({ render: true })));
 
-/** The browser's half cut by page (D-226) on the tests' platform, as `rocx build` cuts the site's
- * own (`rocx internal`'s `split`), once: main's bytes, a chunk's by its name, and the manifest's
- * lines. */
+/** The browser's half built again in one file, once: its bytes. */
+let rendered;
+const renderWasm = () => (rendered ??= readFileSync(buildWasm(browserProgram(join(out, "client")), join(dir, "render.wasm"))));
+
+/** The browser's half cut by page (D-226), as `rocx build` cuts the site's own, once: main's bytes, a
+ * chunk's by its name, and the manifest's lines. */
 let cut;
 function splitRenderWasm() {
 	if (cut) return cut;
 	const into = join(dir, "split");
-	const made = spawnSync(rocxBinary(), ["internal"], { cwd: root, encoding: "utf8", env: { ...process.env, ROC: roc() }, input: JSON.stringify({ fn: "split", args: [{ program: browserProgram(join(out, "client")), on: renderPlatform(), out: into, scratch: join(dir, "split-scratch"), level: "size" }] }) });
-	assert.equal(made.status === 0 && JSON.parse(made.stdout).ok, "cut", `${made.stdout}${made.stderr}`);
+	assert.ok(buildPagedWasm(browserProgram(join(out, "client")), into) > 0, "cut by page");
 	cut = { main: readFileSync(join(into, "app.wasm")), bytes: (name) => readFileSync(join(into, `${name}.wasm`)), manifest: readFileSync(join(into, "pages.txt"), "utf8").split("\n").slice(0, -1) };
 	return cut;
 }
 
 test("the render check (D-226): every page, rendered from main and its own chunks alone, is what the wasm in one file renders, byte for byte; a page loads main and at most three chunks", { skip }, async () => {
-	// The same program built twice on the tests' platform: in one file, and cut by page. Each page
+	// The same program built twice: in one file, and cut by page. Each page
 	// is rendered by the cut one from main and the chunks the manifest gives its number, no other
 	// instantiated: what it reaches that isn't there would trap, and what it writes is compared.
-	const whole = await Engine.load(renderWasm());
+	const whole = await Engine.load(renderWasm(), { over: renderEngine() });
 	const made = splitRenderWasm();
-	const split = await Engine.load(made.main, { chunks: { bytes: made.bytes } });
+	const split = await Engine.load(made.main, { over: renderEngine(), chunks: { bytes: made.bytes } });
 	const numbered = (readFileSync(join(root, "site", "Generated", "Root.roc"), "utf8").match(/^\t\t\tPage\w+(?:\(_\))? => \d+$/gm) ?? []).length;
 	assert.equal(made.manifest.length, numbered, "a line of the manifest for each page the root numbers");
 	// A chunk every page loads would be a second file for nothing: the planner puts it in main.
@@ -2128,14 +2123,13 @@ test("pages: the server renders each as the browser's build renders it, byte for
 	// The browser's build, rendering as a server would, from the answers the native page recorded,
 	// with what the page has inside each <NoHydration> (decision D). A call the page didn't record
 	// would be a failure: the two sides drifted. D-158: the browser's half built again on
-	// the tests' platform (web/host's `render` feature: the engine's server mode in its wasm), which
-	// app.wasm, as the site ships it, leaves out; both servers' writer is the engine's.
-	const runtime = await Engine.load(renderWasm());
+	// the tests' engine, which has the server mode the one the site ships leaves out; both servers' writer is the engine's.
+	const runtime = await Engine.load(renderWasm(), { over: renderEngine() });
 	const member = { cookie: "member=Ada%20L" };
 	for (const [path, headers] of [...ROUTES.map((route) => [route, {}]), ["/nowhere", {}], ["/members", member]]) {
 		const page = await nativePage(site.url, path, headers);
 		assert.deepEqual(page.scripts, SCRIPTS, `${path}: the audio plugin's script, before start.js`);
-		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version, page: page.page, chunks: page.chunks });
+		const rendered = runtime.renderToString({ path, headers: Object.entries(headers), answers: page.answers, regions: page.regions, scripts: SCRIPTS, version: page.version, page: page.page, chunks: page.chunks, engineWasm: basename(engineWasm()) });
 		assert.equal(rendered.html, page.html, path);
 		assert.equal(runtime.status, page.status, `${path}: its status`);
 	}

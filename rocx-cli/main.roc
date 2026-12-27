@@ -13,6 +13,7 @@ import Routes
 import Stories
 import Remap
 import Commands
+import AppWasm
 import Build
 import CheckSql
 import Dev
@@ -404,46 +405,28 @@ call! = |name, args| {
 				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
 			}
 		return
-			match Static.browser!(tools, home, Value.str(arg(1)), Value.str_or(arg(2), "size")) {
+			match Static.browser!(tools, home, Value.str(arg(1)), Value.str_or(arg(2), "speed")) {
 				Ok({}) => Ok(Null)
 				Err(Failed(why)) => Err(Failed(Value.problem(why)))
 			}
 	}
-	# A browser's program cut by page (`Static.split!`, D-226) as `browser` cuts an app's, on a
-	# platform the caller names (the tests': the host with its `render` feature) and into a folder it
-	# names: app.wasm (main), the chunks and pages.txt. Its answer says whether it was cut (`"cut"`)
-	# or is to be built whole (`"whole"`: nothing to move, or no linker here).
-	if name == "split" {
+	# A browser's program built as an app's is (`AppWasm.app!`), into a folder the caller names: app.wasm,
+	# cut by page where `paged`, and then the chunks and pages.txt. Its answer says how many chunks. For the
+	# tests' own programs, which they run over the engine `rocx self-build --host web` answers.
+	if name == "app" {
 		asked = args.get(0) ?? Null
 		field = |key| Value.str(Value.field(asked, key))
-		rocx = Hosts.home!()
 		tools =
-			match Dev.tools!(rocx) {
+			match Dev.tools!(Hosts.home!()) {
 				Ok(found) => found
 				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
 			}
 		return
-			match Static.split!(tools, { program: field("program"), built_on: field("on"), own: Fs.join([rocx, "web", "platform", "main.roc"]), level: Value.str_or(Value.field(asked, "level"), "size"), out: field("out"), scratch: field("scratch") }) {
-				Ok(Cut) => Ok(Text("cut"))
-				Ok(Whole) => Ok(Text("whole"))
-				Err(Failed(why)) => Err(Failed(Value.problem(why)))
-			}
-	}
-	# A browser's program linked by rocx with its relocations kept (`Static.linked!`, D-226), as the
-	# split reads it: the module's path. For the check that rocx's link and the compiler's own agree
-	# (test/link.test.mjs).
-	if name == "linked" {
-		asked = args.get(0) ?? Null
-		field = |key| Value.str(Value.field(asked, key))
-		rocx = Hosts.home!()
-		tools =
-			match Dev.tools!(rocx) {
-				Ok(found) => found
-				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
-			}
-		return
-			match Static.linked!(tools, { program: field("program"), built_on: field("on"), own: Fs.join([rocx, "web", "platform", "main.roc"]), level: Value.str_or(Value.field(asked, "level"), "size"), out: "", scratch: field("scratch") }) {
-				Ok(made) => Ok(Text(made.linked))
+			match AppWasm.app!(
+				{ zig: tools.zig, build!: |given| Static.roc_build!(tools, given, "the browser's build") },
+				{ program: field("program"), level: Value.str_or(Value.field(asked, "level"), "speed"), paged: Value.bool_or(Value.field(asked, "paged"), Bool.False), out: field("out"), scratch: field("scratch") },
+			) {
+				Ok(made) => Ok(Text(made.chunks.to_str()))
 				Err(Failed(why)) => Err(Failed(Value.problem(why)))
 			}
 	}

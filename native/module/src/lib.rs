@@ -1,13 +1,14 @@
-//! What an app's Roc is linked with for a phone (D-267). The app is a WebAssembly module of its own,
-//! which the phone's native host runs in an interpreter (native/core's `machine.rs`): its code and
-//! its memory are here, the engine, the document and the views are the host's.
+//! What an app's Roc runs over on a phone (D-267, D-279): its wasm, the browser's file, has the app's
+//! code alone, and takes from this one its memory, its table, its stack and its hosted functions, as in a
+//! browser it takes them from the engine's. The phone's native host has this module in it and runs both in an
+//! interpreter (native/core's `machine.rs`): the engine, the document and the views are the host's.
 //!
 //! - Roc's memory: rocx-memory's, with Zig's allocator for wasm, as in a browser. Each call into Roc
 //!   runs in a frame, so what one that ends early held is freed (`rocx_unwound`, `rocx_reclaim`).
 //! - The hosted functions (`hosted`, written by native/bridge from the engine's): each passes what
 //!   it is given on to the host, as numbers.
 //! - The host's ways in: `rocx_mount`, `rocx_run`, `rocx_release`, `rocx_unwound`, `rocx_reclaim`
-//!   (rocx-cli/Hosts.roc's `phone_exports` names them for the linker).
+//!   (rocx-cli/Hosts.roc's `half_exports` names them for the linker), and `rocx_entries`, once the app is in.
 //!
 //! # Safety
 //!
@@ -275,6 +276,45 @@ pub extern "C" fn roc_event_files() -> RocList<FileGiven> {
     unsafe { RocList::from_slice(&files, &host()) }
 }
 
+// ---- The app's entries ----
+
+/// The app's `roc_mount` and `roc_run`, by their places in the table it shares with this module.
+mod entries {
+    use super::{Callable, RocStr};
+    use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+    static MOUNT: AtomicUsize = AtomicUsize::new(0);
+    static RUN: AtomicUsize = AtomicUsize::new(0);
+
+    /// The app is in (native/core's machine.rs): its entries' places. Before it a call is a trap:
+    /// the table's first place is empty.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn rocx_entries(mount: usize, run: usize) {
+        MOUNT.store(mount, Relaxed);
+        RUN.store(run, Relaxed);
+    }
+
+    /// # Safety
+    ///
+    /// The host gave the place of the app's `roc_mount` (`rocx_entries`), of this type.
+    pub unsafe fn mount() -> RocStr {
+        // SAFETY: as this function's.
+        let mount: extern "C" fn() -> RocStr = unsafe { core::mem::transmute(MOUNT.load(Relaxed)) };
+        mount()
+    }
+
+    /// # Safety
+    ///
+    /// The host gave the place of the app's `roc_run` (`rocx_entries`), of this type; the box comes
+    /// with a reference for it.
+    pub unsafe fn run(callable: Callable) -> RocStr {
+        // SAFETY: as this function's.
+        let run: extern "C" fn(Callable) -> RocStr =
+            unsafe { core::mem::transmute(RUN.load(Relaxed)) };
+        run(callable)
+    }
+}
+
 // ---- The host's ways in ----
 
 /// The frames of the calls running now, the innermost last.
@@ -299,14 +339,14 @@ fn framed(call: impl FnOnce() -> RocStr) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_mount() {
     // SAFETY: Roc's ABI: the app's entry.
-    framed(|| unsafe { abi::roc_mount() })
+    framed(|| unsafe { entries::mount() })
 }
 
 /// Runs a box the host keeps, which has taken a reference for the run.
 #[unsafe(no_mangle)]
 pub extern "C" fn rocx_run(callable: Callable) {
     // SAFETY: Roc's ABI: the app's entry, given a box with a reference for it.
-    framed(|| unsafe { abi::roc_run(callable) })
+    framed(|| unsafe { entries::run(callable) })
 }
 
 /// The host lets go of its last reference to a box.

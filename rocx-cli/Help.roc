@@ -122,7 +122,7 @@ Help := [].{
 				"                 [--label L] [--trust F] [--opt L]",
 			],
 			about: [
-				"The app in `dir` (here by default) built to deploy: its server optimized for speed, with the database engine its program names alone (SQLite if none) and, for Linux, no debug info; the browser's wasm optimized for size, carrying only the runtime code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
+				"The app in `dir` (here by default) built to deploy: its server and its browser's wasm optimized for speed, the server with the database engine its program names alone (SQLite if none) and, for Linux, no debug info, the browser's files with only the engine code its pages reach. The build replaces where it goes only once it is complete, and that must be empty or an earlier build.",
 				"With --android or --ios, the app's pages as a phone's own views, with no JavaScript and no WebView: an experiment (D-063, D-158). An Android app needs the Android SDK (its build-tools and platform 36) and Java, which Android Studio brings, and a Kotlin compiler when it has Kotlin of its own in `android/` (`$ANDROID_HOME`, `$JAVA_HOME`, `$KOTLINC` say where, else Android Studio's); a clone of rocx's repository builds the phones' half itself, with the NDK (`$ANDROID_NDK`), Rust and Kotlin too. It is signed with the app's release key when `ROCX_ANDROID_KEYSTORE` (a PKCS12 keystore in base64) and `ROCX_ANDROID_KEYSTORE_PASSWORD` are in the environment or its `.env`, else with Android's debug key. An iOS one needs a clone and Xcode, and runs on the simulator alone.",
 				"What a phone's app is told is kept in `mobile.properties`, beside `main.roc`, for both: `name=value` lines, `id`, `label`, `version` (`1.2.0`), `icon` (a square PNG, 512 pixels at least), `origin` (`none` for no server), `updates` and `google`. The flags below win over it for one build.",
 			],
@@ -136,7 +136,7 @@ Help := [].{
 					{ flag: "--out PATH", what: "where it goes (`dist`, or `<name>.tar` for --image)" },
 					{ flag: "--target T", what: "for another machine (a musl one is a static Linux executable); this one's by default (its Linux for --image)" },
 					{ flag: "--tag name:tag", what: "the image's name (the directory's, `:latest`, by default)" },
-					{ flag: "--opt L", what: "both programs at one level (speed, size or dev), where by default the server is built for speed and the browser's wasm for size; a phone's app for speed" },
+					{ flag: "--opt L", what: "both programs at one level: speed (the default), size or dev" },
 					{ flag: "--base /path/", what: "where a static copy is served from, every URL under it (`/` by default)" },
 					{ flag: "--route PATH", what: "a path a static copy has though no link reaches it: a page with params (`/blog/hello`), an endpoint's answer as a file (`/feed.xml`); again for more" },
 					{ flag: "--built DIR", what: "a static copy of a build already made (its `server` and `client/static`)" },

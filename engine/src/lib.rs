@@ -59,8 +59,8 @@ pub mod server;
 pub mod url;
 
 // The engine's behaviour, tested on its own document with a stand-in for the app's Roc (`tests/`):
-// in a build of their own (`dynamic`), whose app is given at run time.
-#[cfg(all(test, feature = "dynamic"))]
+// a build with the engine's state in a thread_local (`std`) and Roc's calls the engine's own.
+#[cfg(all(test, feature = "std", not(any(feature = "server", feature = "machine"))))]
 mod tests;
 
 /// Built for a browser alone (the `browser` feature, web/host's, without `render`): a run-time branch

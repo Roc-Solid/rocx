@@ -14,7 +14,7 @@
 // libunwind.a, which Rust's std needs) comes from Rust's own musl target, which rustup adds, and Zig
 // compiles the host's C for it.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -122,42 +122,48 @@ export function buildCliHost({ target = nativeTarget() } = {}) {
 	return selfBuild(["--host", "cli", "--target", target]);
 }
 
-/** The browser's host (web/host, with rocx-engine and web/memory): the object Roc links each app's
- * wasm with (web/platform/targets/wasm32/host.wasm), built when its Rust changed: `rocx self-build
- * --host web`. With `render`, the tests' (`--render`): built with the host's `render` feature into
- * web/test/build/render-host.wasm, never the platform's host.wasm, which rocx build ships. Its path. */
-export function buildWebHost({ render = false } = {}) {
+/** The engine's wasm (web/host: rocx-engine, for a browser), which an app's own runs over (D-279), with
+ * every feature, as `rocx dev` has it: `rocx self-build --host web`, built when its Rust changed. Its path
+ * (beside the object it is linked from, web/platform/targets/wasm32/host.wasm). With `render`, the tests'
+ * (`--render`): built with the host's `render` feature, the engine's server mode, so engine.js's
+ * `renderToString` renders a page as the server does (web/test/build/render-engine.wasm). */
+export function webEngine({ render = false } = {}) {
 	return selfBuild(["--host", "web", ...(render ? ["--render"] : [])]);
 }
 
-/** The browser's platform as the tests build their apps on it: web/platform's modules beside the
- * host built with its `render` feature (`buildWebHost({ render: true })`: the engine's server mode
- * in the app's wasm, so `renderToString` renders a page as the server does), in
- * web/test/build/render-platform/. Its main.roc, which `roc build --replace-dep` puts in place of
- * the platform an app names (`renderBuildFlags`). */
-export function renderPlatform() {
-	const host = buildWebHost({ render: true });
-	const dir = join(root, "web", "test", "build", "render-platform");
-	const platform = join(root, "web", "platform");
-	mkdirSync(join(dir, "targets", "wasm32"), { recursive: true });
-	for (const name of readdirSync(platform).filter((name) => name.endsWith(".roc"))) {
-		// Its main.roc exports the render (`rocx_render`) too, which only this host has.
-		const text = readFileSync(join(platform, name), "utf8");
-		const wanted = name === "main.roc" ? text.replace('exports: ["rocx_start",', 'exports: ["rocx_render", "rocx_start",') : text;
-		if (name === "main.roc" && wanted === text) throw new Error("web/platform/main.roc: no exports list to add rocx_render to");
-		const to = join(dir, name);
-		if (!existsSync(to) || readFileSync(to, "utf8") !== wanted) writeFileSync(to, wanted);
-	}
-	const object = join(dir, "targets", "wasm32", "host.wasm");
-	if (!existsSync(object) || statSync(object).mtimeMs < statSync(host).mtimeMs) writeFileSync(object, readFileSync(host));
-	return join(dir, "main.roc");
+/** A phone's module (native/module), which an app's wasm runs over there (native/core has it in it),
+ * built when its Rust changed: `rocx self-build --host phone`. Its path. */
+export function phoneModule() {
+	return selfBuild(["--host", "phone"]);
 }
 
-/** The flags that build a browser's program for a phone (D-267): web/platform replaced by its copy
- * with the phones' host (native/module) and exports, built when its Rust changed: `rocx self-build
- * --host phone`. */
-export function phoneBuildFlags() {
-	return ["--replace-dep", realpathSync(join(root, "web", "platform", "main.roc")), selfBuild(["--host", "phone"])];
+/** `program` (a .roc file on the browser's platform) built into the wasm `output` as `rocx build` makes an
+ * app's: its Roc alone, which runs over the engine (`webEngine`) and over a phone's module. */
+export function buildWasm(program, output, { opt = "speed" } = {}) {
+	const dir = `${output}.build`;
+	appWasm({ program, level: opt, paged: false, out: dir, scratch: dir });
+	mkdirSync(dirname(output), { recursive: true });
+	renameSync(join(dir, "app.wasm"), output);
+	rmSync(dir, { recursive: true, force: true });
+	return output;
+}
+
+/** `program` (an app's paged root: `browserProgram`) built and cut by page (D-226), into the folder
+ * `out`: app.wasm (main), the chunks and pages.txt. The number of chunks. */
+export function buildPagedWasm(program, out, { opt = "speed" } = {}) {
+	rmSync(out, { recursive: true, force: true });
+	const scratch = `${out}-scratch`;
+	const chunks = appWasm({ program, level: opt, paged: true, out, scratch });
+	rmSync(scratch, { recursive: true, force: true });
+	return chunks;
+}
+
+/** `rocx internal`'s `app` (rocx-cli/AppWasm.roc, which every rocx command builds a wasm by). */
+function appWasm(asked) {
+	const ran = spawnSync(rocxBinary(), ["internal"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, ROC: roc() }, input: JSON.stringify({ fn: "app", args: [{ ...asked, program: resolve(asked.program), out: resolve(asked.out), scratch: resolve(asked.scratch) }] }) });
+	const answer = ran.status === 0 ? JSON.parse(ran.stdout) : null;
+	if (!answer || answer.error) throw new Error(`${asked.program}'s wasm didn't build (${ran.status}):\n${answer?.error?.message ?? `${ran.stdout}${ran.stderr}`}`);
+	return Number(answer.ok);
 }
 
 /** The program the browser's wasm is built from, in the browser's copy of an app (`client`, what
@@ -166,15 +172,6 @@ export function phoneBuildFlags() {
 export function browserProgram(client) {
 	const paged = join(client, "paged.roc");
 	return existsSync(paged) ? paged : join(client, "main.roc");
-}
-
-/** The flags that build `app` (a .roc file) on the tests' platform (`renderPlatform`): the platform
- * its header names replaced. */
-export function renderBuildFlags(app, main = renderPlatform()) {
-	// The platform as the header names it, resolved from the app's folder (roc resolves OLD from the
-	// current directory, and compares where it leads).
-	const named = /platform\s+"([^"]+)"/.exec(readFileSync(app, "utf8"))?.[1];
-	return named ? ["--replace-dep", resolve(dirname(app), named), main] : [];
 }
 
 /** Starts a server built on the platform, with `flags`; resolves when it listens: its URL, what it

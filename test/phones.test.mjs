@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { makeRelease } from "./release.mjs";
-import { buildHost, buildWebHost, nativeTarget, roc, rocxBinary, root } from "./repo.mjs";
+import { buildHost, nativeTarget, roc, rocxBinary, root, webEngine } from "./repo.mjs";
 import { stand } from "./phones/stand.mjs";
 
 const has = (command, flag) => spawnSync(command, [flag], { stdio: "ignore" }).error === undefined;
@@ -397,7 +397,7 @@ async function devAndroid(program, dir, more, check) {
 test("rocx dev --android: the dev client built, installed and opened, with the app's Kotlin served beside the build", { skip, timeout: 15 * 60 * 1000 }, async () => {
 	// The hosts, with the real cargo: rocx dev finds them built.
 	buildHost();
-	buildWebHost();
+	webEngine();
 	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n}\n');
 	await devAndroid(rocx, s.app, {}, async ({ port, latest }) => {
 		const client = s.unzip(s.at("rocx/native/android/build/dev-client/rocx-dev.apk"));
@@ -415,7 +415,7 @@ test("rocx dev --android: the dev client built, installed and opened, with the a
 // release/pack.sh lays it out. Nothing of a clone's is there to build it with.
 test("an installed rocx: an APK, an update and the dev client with no Rust and no NDK, and kotlinc for the app's own Kotlin alone", { skip, timeout: 15 * 60 * 1000 }, async () => {
 	buildHost();
-	buildWebHost();
+	webEngine();
 	const installed = makeRelease(s.at("installed"), "2026.12.27", {
 		more(dir) {
 			const own = s.at("rocx/bin/rocx");

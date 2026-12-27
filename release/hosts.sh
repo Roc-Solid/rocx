@@ -7,9 +7,10 @@
 #     SQLite alone or with Postgres (D-104), for a release of an app that names that engine (a Turso
 #     app's links the full host, only a little bigger than Turso's alone); and `native/bin/`, the
 #     phones' programs that run on it (D-277): rocx-css, rocx-update, and on the Mac rocx-native-mac;
-#   wasm32: `host.wasm`, the browser's host;
-#   android: `native/`, the phones' half every archive carries (D-277): `platform/`, what an app's
-#     Roc is linked with for a phone, and `android/`, librocx.so and the Kotlin's parts.
+#   wasm32: `host.wasm`, the browser's host, which an app's engine is linked from, and `engine.wasm`, that
+#     engine with every feature, which `rocx dev` runs an app over (D-279);
+#   android: `native/`, the phones' half every archive carries (D-277): `android/`, librocx.so, with
+#     what an app's Roc runs over in it, and the Kotlin's parts.
 # Each target's COMMIT names the commit that built it (with -dirty when tracked files had
 # changes), so pack.sh doesn't mix builds of two commits.
 #
@@ -76,8 +77,10 @@ for target in "$@"; do
 	echo "== $target"
 	case "$target" in
 		wasm32)
-			cp "$("$ROCX" self-build --host web)" "$dir/host.wasm"
-			echo "  host.wasm: $(size "$dir/host.wasm")"
+			engine=$("$ROCX" self-build --host web)
+			cp "$engine" "$dir/engine.wasm"
+			cp "$(dirname "$engine")/host.wasm" "$dir/host.wasm"
+			echo "  host.wasm: $(size "$dir/host.wasm"), engine.wasm: $(size "$dir/engine.wasm")"
 			;;
 		android)
 			"$ROCX" self-build --host android --output "$dir/native" >/dev/null

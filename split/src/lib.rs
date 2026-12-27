@@ -2,10 +2,9 @@
 //! (D-226) and `<Lazy>` parts (D-254). The planner and the splitter together, reading and writing
 //! wasm with code of its own.
 //!
-//! In: one linked module with its relocations kept (wasm-ld's `--emit-relocs`: the `linking` and
-//! `reloc.*` sections), the host's object (its functions are never moved), and a way to find the
-//! app's pages in the module (`pages::listed` for a build of rocx's); its parts are found by their
-//! markers (`pages::parts`). Out (`Split`): main, the chunks named by their content, and the
+//! In: the app's module as rocx links it, alone (`app`), its relocations kept (wasm-ld's
+//! `--emit-relocs`: the `linking` and `reloc.*` sections), and a way to find the app's pages in it
+//! (`pages::listed` for a build of rocx's); its parts are found by their markers (`pages::parts`). Out (`Split`): main, the chunks named by their content, and the
 //! manifest, line N of which is page N's chunks and the parts it may show with theirs.
 //!
 //! The steps, each a module:
@@ -22,6 +21,7 @@
 //! The same input gives the same bytes: nothing here depends on a hash map's order, the time, or
 //! the machine.
 
+pub mod app;
 pub mod emit;
 pub mod graph;
 pub mod pages;
@@ -29,7 +29,6 @@ pub mod plan;
 pub mod proof;
 pub mod wasm;
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 /// Why a module wasn't split.
@@ -181,7 +180,10 @@ impl Split {
         files.extend(
             self.chunks.iter().map(|chunk| (format!("{}.wasm", chunk.name), chunk.bytes.clone())),
         );
-        files.push(("pages.txt".to_string(), self.manifest().into_bytes()));
+        // No chunks, no manifest: a page's document then names none.
+        if !self.chunks.is_empty() {
+            files.push(("pages.txt".to_string(), self.manifest().into_bytes()));
+        }
         files
     }
 }
@@ -193,19 +195,20 @@ fn hash(bytes: &[u8]) -> u64 {
     })
 }
 
-/// Splits `module`, a linked wasm with its relocations kept. `host`: the host's object, whose
-/// functions stay in main. `find`: how the app's pages are found (`pages::listed`).
+/// Makes an app's files of `module`, its wasm as rocx links it (`app`), its relocations kept. `find`:
+/// how its pages are found (`pages::listed`); none, for an app that is one file: it is main then,
+/// its `<Lazy>` parts' code in it.
 pub fn split(
     module: &[u8],
-    host: &[u8],
-    find: pages::Finder,
+    find: Option<pages::Finder>,
     options: &Options,
 ) -> Result<Split, Error> {
     let module = wasm::Module::read(module)?;
-    let host: BTreeSet<&str> = wasm::defined_functions(host)?.into_iter().collect();
-    let graph = graph::Graph::of(&module, &host)?;
-    let pages = find(&module, &graph)?;
-    let parts = pages::parts(&module, &graph);
+    let graph = graph::Graph::of(&module)?;
+    let (pages, parts) = match find {
+        Some(find) => (find(&module, &graph)?, pages::parts(&module, &graph)),
+        None => (Vec::new(), pages::Parts::default()),
+    };
     let plan = plan::plan(&module, &graph, &pages, &parts.found, options.rules);
     proof::prove(&graph, &pages, &parts.found, &plan).map_err(Error::Proof)?;
     let files = emit::emit(&module, &graph, &plan, options.names)?;

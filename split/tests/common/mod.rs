@@ -76,8 +76,6 @@ pub struct Object {
 }
 
 pub struct Global {
-    /// `None`: imported, from `env`, by this name.
-    pub imported: Option<&'static str>,
     pub mutable: bool,
     pub value: i32,
     /// Its value is this data object's address instead.
@@ -88,14 +86,12 @@ pub struct Fixture {
     /// Imported functions, from `env`: name and type. They come first in the functions' indices.
     pub imports: Vec<(&'static str, u32)>,
     pub functions: Vec<Function>,
-    /// Imported globals first, as wasm numbers them.
+    /// The first is the linker's stack pointer, exported.
     pub globals: Vec<Global>,
     /// Exported functions: name and index.
     pub exports: Vec<(&'static str, u32)>,
     pub start: Option<u32>,
     pub objects: Vec<Object>,
-    /// The functions that are the host's, by name.
-    pub host: Vec<&'static str>,
     /// Other custom sections: name and contents.
     pub customs: Vec<(&'static str, Vec<u8>)>,
     /// The string the list's last item names.
@@ -181,13 +177,14 @@ fn relocs(out: &mut Vec<u8>, title: &str, target: u32, entries: &[Reloc]) {
 }
 
 impl Fixture {
-    /// A root with no pages yet: `run` (function 0, the host's, exported), and the list, empty.
+    /// An app as rocx links it, over another's memory and table, with no pages yet: `run` (function 0,
+    /// exported: by that name, and as both the app's entries), and the list, empty.
     pub fn new() -> Fixture {
         Fixture::importing(Vec::new())
     }
 
-    /// A root whose host loads `<Lazy>` parts (D-254): it imports `env.js_part`, as web/host does
-    /// with its `lazy` feature (`run`'s Node gives it one that answers 1).
+    /// A root whose host loads `<Lazy>` parts (D-254): it imports `env.roc_part`, as an app
+    /// that has one does (`run`'s Node gives it one that answers 1).
     pub fn lazy() -> Fixture {
         Fixture::importing(vec![(pages::PART_IMPORT, NO_ARGS)])
     }
@@ -208,13 +205,14 @@ impl Fixture {
             ],
         };
         Fixture {
-            exports: vec![("run", imports.len() as u32)],
+            exports: ["run", "roc_mount", "roc_run"]
+                .map(|name| (name, imports.len() as u32))
+                .to_vec(),
             imports,
             functions: vec![run],
-            globals: Vec::new(),
+            globals: vec![Global { mutable: true, value: 1024, address_of: None }],
             start: None,
             objects: vec![Object { name: "list".to_string(), parts: Vec::new(), padding: 0 }],
-            host: vec!["run"],
             customs: Vec::new(),
             marker: pages::MARKER.to_string(),
         }
@@ -286,11 +284,9 @@ impl Fixture {
         self.object(&format!("part callable {name}"), vec![Datum::Slot(function)])
     }
 
-    /// The module, and the host's object (its functions' names in a symbol table).
-    pub fn build(&self) -> (Vec<u8>, Vec<u8>) {
+    /// The module.
+    pub fn build(&self) -> Vec<u8> {
         let imported = self.imports.len() as u32;
-        let imported_globals =
-            self.globals.iter().filter(|global| global.imported.is_some()).count();
         // Symbols: each function (imports first), then each object, then each global.
         let function_symbol = |function: u32| function;
         let object_symbol = |object: usize| imported + (self.functions.len() + object) as u32;
@@ -422,35 +418,28 @@ impl Fixture {
         // Types: () -> i32, (i32) -> i32.
         put(&mut out, 1, &[2, 0x60, 0, 1, 0x7f, 0x60, 1, 0x7f, 1, 0x7f]);
         let mut payload = Vec::new();
-        leb(&mut payload, (self.imports.len() + imported_globals) as u32);
+        leb(&mut payload, self.imports.len() as u32 + 2);
         for (field, type_index) in &self.imports {
             name(&mut payload, "env");
             name(&mut payload, field);
             payload.push(0);
             leb(&mut payload, *type_index);
         }
-        for global in &self.globals {
-            if let Some(field) = global.imported {
-                name(&mut payload, "env");
-                name(&mut payload, field);
-                payload.extend_from_slice(&[3, 0x7f, u8::from(global.mutable)]);
-            }
-        }
-        if payload.len() > 1 {
-            put(&mut out, 2, &payload);
-        }
+        name(&mut payload, "env");
+        name(&mut payload, "memory");
+        payload.extend_from_slice(&[2, 0, 1]);
+        name(&mut payload, "env");
+        name(&mut payload, "__indirect_function_table");
+        payload.extend_from_slice(&[1, 0x70, 0]);
+        leb(&mut payload, table.len() as u32 + 1);
+        put(&mut out, 2, &payload);
         payload.clear();
         leb(&mut payload, self.functions.len() as u32);
         self.functions.iter().for_each(|function| leb(&mut payload, function.type_index));
         put(&mut out, 3, &payload);
-        payload = vec![1, 0x70, 1];
-        leb(&mut payload, table.len() as u32 + 1);
-        leb(&mut payload, table.len() as u32 + 1);
-        put(&mut out, 4, &payload);
-        put(&mut out, 5, &[1, 0, 1]);
         payload.clear();
-        leb(&mut payload, (self.globals.len() - imported_globals) as u32);
-        for global in self.globals.iter().filter(|global| global.imported.is_none()) {
+        leb(&mut payload, self.globals.len() as u32);
+        for global in &self.globals {
             payload.extend_from_slice(&[0x7f, u8::from(global.mutable), 0x41]);
             sleb(
                 &mut payload,
@@ -458,13 +447,11 @@ impl Fixture {
             );
             payload.push(0x0b);
         }
-        if self.globals.len() > imported_globals {
-            put(&mut out, 6, &payload);
-        }
+        put(&mut out, 6, &payload);
         payload.clear();
         leb(&mut payload, self.exports.len() as u32 + 1);
-        name(&mut payload, "memory");
-        payload.extend_from_slice(&[2, 0]);
+        name(&mut payload, "__stack_pointer");
+        payload.extend_from_slice(&[3, 0]);
         for (exported, function) in &self.exports {
             name(&mut payload, exported);
             payload.push(0);
@@ -507,12 +494,10 @@ impl Fixture {
             let next = addresses.get(index + 1).copied().unwrap_or(at);
             leb(&mut symbols, next - addresses[index] - object.padding as u32);
         }
-        for (index, global) in self.globals.iter().enumerate() {
-            symbols.extend_from_slice(&[2, if global.imported.is_some() { 0x10 } else { 0 }]);
+        for index in 0..self.globals.len() {
+            symbols.extend_from_slice(&[2, 0]);
             leb(&mut symbols, index as u32);
-            if global.imported.is_none() {
-                name(&mut symbols, &format!("global{index}"));
-            }
+            name(&mut symbols, &format!("global{index}"));
         }
         symbols.extend_from_slice(&[5, 0, 0]);
         name(&mut symbols, "__indirect_function_table");
@@ -533,20 +518,7 @@ impl Fixture {
         for (title, contents) in &self.customs {
             custom(&mut out, title, contents);
         }
-
-        // The host's object: nothing but a symbol for each of its functions.
-        let mut host = vec![0, b'a', b's', b'm', 1, 0, 0, 0];
-        let mut symbols = Vec::new();
-        leb(&mut symbols, self.host.len() as u32);
-        for (index, function) in self.host.iter().enumerate() {
-            symbols.extend_from_slice(&[0, 0]);
-            leb(&mut symbols, index as u32);
-            name(&mut symbols, function);
-        }
-        let mut linking = vec![2];
-        section(&mut linking, 8, &symbols);
-        custom(&mut host, "linking", &linking);
-        (out, host)
+        out
     }
 }
 
@@ -583,9 +555,27 @@ pub fn run(split: &Split, title: &str, script: &str) -> String {
 const fs = require("node:fs"), path = require("node:path");
 const dir = process.argv[1];
 const compiled = (name) => new WebAssembly.Module(fs.readFileSync(path.join(dir, name)));
-const main = (env = {}) => new WebAssembly.Instance(compiled("app.wasm"), { env: { js_part: () => 1, ...env } });
+// Over a memory, a table and a stack of as much as main says it needs (rocx.app).
+const main = (env = {}) => {
+    const module = compiled("app.wasm");
+    const said = new Uint8Array(WebAssembly.Module.customSections(module, "rocx.app")[0]);
+    const numbers = [];
+    for (let at = 0; at < said.length; ) for (let value = 0, shift = 0; ; shift += 7) {
+        const byte = said[at++];
+        value += (byte & 127) << shift;
+        if (!(byte & 128)) { numbers.push(value); break; }
+    }
+    const [pages, places, mount, run] = numbers;
+    const memory = new WebAssembly.Memory({ initial: pages });
+    const table = new WebAssembly.Table({ initial: places, element: "anyfunc" });
+    const stack = new WebAssembly.Global({ value: "i32", mutable: true }, 1024);
+    const instance = new WebAssembly.Instance(module, { env: { memory, __indirect_function_table: table, __stack_pointer: stack, roc_part: () => 1, ...env } });
+    if (table.get(mount) !== instance.exports.roc_mount || table.get(run) !== instance.exports.roc_run) throw new Error("the entries aren't at the places said");
+    return instance;
+};
 const load = (instance, name) => new WebAssembly.Instance(compiled(name + ".wasm"), { main: instance.exports });
-const lines = fs.readFileSync(path.join(dir, "pages.txt"), "utf8").split("\n").slice(0, -1);
+const manifest = path.join(dir, "pages.txt");
+const lines = (fs.existsSync(manifest) ? fs.readFileSync(manifest, "utf8") : "").split("\n").slice(0, -1);
 const pages = lines.map((line) => line.split("|")[0].split(" ").filter(Boolean));
 const parts = lines.map((line) => Object.fromEntries((line.split("|")[1] ?? "").split(" ").filter(Boolean).map((part) => [part.split(":")[0], part.split(":")[1].split(",").filter(Boolean)])));
 const traps = (act) => { try { act(); return false; } catch (error) { return error instanceof WebAssembly.RuntimeError; } };
@@ -610,7 +600,7 @@ for (const file of fs.readdirSync(dir)) if (file.endsWith(".wasm")) compiled(fil
 ///   the only other slots are the appended ones.
 /// - Memory after main and every chunk are in is the module's, byte for byte; no two chunks write
 ///   the same byte, and where a chunk writes, main wrote nothing or zeros.
-/// - No file has a custom section but its names.
+/// - No file has a custom section but its names, and main what it needs (`app::SECTION`).
 pub fn invariants(module: &[u8], split: &Split) {
     use rocx_split::wasm::{Module, custom_sections};
     let whole = Module::read(module).expect("the module reads");
@@ -706,8 +696,10 @@ pub fn invariants(module: &[u8], split: &Split) {
         );
     }
 
-    for file in std::iter::once(&split.main).chain(split.chunks.iter().map(|chunk| &chunk.bytes)) {
-        let customs = custom_sections(file).expect("a file's sections read");
+    let said = custom_sections(&split.main).expect("main's sections read");
+    assert_eq!(said, [rocx_split::app::SECTION, "name"]);
+    for chunk in &split.chunks {
+        let customs = custom_sections(&chunk.bytes).expect("a chunk's sections read");
         assert!(customs.iter().all(|name| *name == "name"), "custom sections left: {customs:?}");
     }
 }

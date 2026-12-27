@@ -70,10 +70,10 @@ view! = |_| {
 				]}
 				wire="ops and events"
 				right={[
-					<ArchBox kind="wasm" label="One wasm module">
+					<ArchBox kind="wasm" label="Two wasm modules, one memory">
 						<ArchBox kind="rust" name={[<code>engine/</code>, <>{" (rocx-engine)"}</>]}>
 							<p>
-								Rust, inside the wasm: every hosted function, the signals, memos, effects and computations,
+								Rust, a module of its own: every hosted function, the signals, memos, effects and computations,
 								which component owns what, a document of its own, navigation, forms and channels. Roc's
 								memory. The same crate runs on phones and renders on the server.
 							</p>
@@ -190,10 +190,10 @@ view! = |_| {
 				<li>
 					<Who kind="js">JavaScript</Who> The page ends with a script holding its endpoint reads'
 					answers, then the bootstrap, <code>/rocx/start.js</code>. It fetches the app's wasm from beside
-					itself: <code>app.wasm</code>, with the engine and what every page uses, and the chunks the
+					itself: the engine, <code>app.wasm</code>, with what every page uses, and the chunks the
 					document names, with this page's own code ({Facts.fact!("client_brotli")} with brotli for this
-					site's front page, <a href="#split">all of them together</a>). It compiles them, puts each
-					chunk into <code>app.wasm</code>'s memory and table, and hydrates the document.
+					site's front page, <a href="#split">all of them together</a>). It compiles them, puts
+					<code>app.wasm</code> and each chunk into the engine's memory and table, and hydrates the document.
 				</li>
 				<li>
 					<Who kind="js">JavaScript</Who> It reads the answers and takes their script out of the page.
@@ -273,17 +273,24 @@ view! = |_| {
 
 			<Heading id="split">A page loads its own code</Heading>
 			<p>
-				<code>rocx build</code> cuts the wasm of an app with two or more pages by page.
-				<code>app.wasm</code> keeps the engine and what every page uses. The functions and data only some
+				The engine and the app are two wasm modules. <code>{"engine-<hash>.wasm"}</code> is the engine with
+				only what the app uses of it, named by its bytes: a browser keeps it for a year, and deploying the app
+				again leaves it as it was, so a visitor who comes back downloads the app's own code alone.
+				<code>app.wasm</code> is that code, which runs in the engine's memory; the two call each other
+				directly, with no JavaScript between. A phone runs an app's wasm over an engine of its own.
+			</p>
+			<p>
+				<code>rocx build</code> cuts the app's wasm by page where it has two or more pages.
+				<code>app.wasm</code> keeps what every page uses. The functions and data only some
 				pages reach go into chunks beside it (<code>{"chunk-<hash>.wasm"}</code>, named by their bytes, so
 				a browser keeps each for a year), and a page loads at most three. The server writes a page's
 				chunks on its document, where its <code>{"<head>"}</code> asks for them with <code>app.wasm</code>
 				as the document arrives (a preload, after the page's stylesheets), and a navigation in place
 				brings the next page's with its document, before the page is shown. So a first load
 				stays about the same as an app grows. This site has {Facts.fact!("client_pages")} pages in
-				{Facts.fact!("client_chunks")} chunks: <code>app.wasm</code> is
-				{Facts.fact!("client_main_brotli")} with brotli, the front page's load
-				{Facts.fact!("client_brotli")}, and every file together {Facts.fact!("client_all_brotli")}, which
+				{Facts.fact!("client_chunks")} chunks: the engine is {Facts.fact!("client_engine_brotli")} with
+				brotli, <code>app.wasm</code> {Facts.fact!("client_main_brotli")}, the front page's load
+				{Facts.fact!("client_brotli")} with both, and every file together {Facts.fact!("client_all_brotli")}, which
 				only a visitor who opens every page downloads.
 			</p>
 			<p>
@@ -307,8 +314,8 @@ view! = |_| {
 			<p>
 				Measured by <code>site/build.mjs</code> in Node {Facts.fact!("node")}: this site's wasm, built three
 				ways (the other two on {Facts.fact!("compared")}, when <code>node site/build.mjs</code> last compared
-				them). The first two are the wasm in one file; the third is as this site ships it, cut by page:
-				what the front page loads, <code>app.wasm</code> and its chunks. "Rendering" is the wasm rendering
+				them). Each counts the engine. In the first two the site's own wasm is one file; the third is as this
+				site ships it, cut by page: what the front page loads, <code>app.wasm</code> and its chunks. "Rendering" is the wasm rendering
 				the <a href={Paths.root}>front page</a> as a fresh page,
 				from the server's answers, with no DOM: every component and hole outside its
 				<code>{"<NoHydration>"}</code>s, once, the median of 50.
@@ -317,15 +324,16 @@ view! = |_| {
 				<table class="compare">
 					<thead><tr><th>Built with</th><th>Raw</th><th>gzip</th><th>brotli</th><th>Rendering</th></tr></thead>
 					<tbody>
-						<tr><td><code>--opt=size</code></td><td>{Facts.fact!("size_bytes")}</td><td>{Facts.fact!("size_gzip")}</td><td>{Facts.fact!("size_brotli")}</td><td>{Facts.fact!("size_render_us")} µs</td></tr>
-						<tr><td><code>--opt=speed</code></td><td>{Facts.fact!("speed_bytes")}</td><td>{Facts.fact!("speed_gzip")}</td><td>{Facts.fact!("speed_brotli")}</td><td>{Facts.fact!("speed_render_us")} µs</td></tr>
-						<tr class="chosen"><td><code>--opt=size --specialize=yes</code> <span class="chosen-mark">this site</span></td><td>{Facts.fact!("client_bytes")}</td><td>{Facts.fact!("client_gzip")}</td><td>{Facts.fact!("client_brotli")}</td><td>{Facts.fact!("client_render_us")} µs</td></tr>
+						<tr><td><code>--opt=size</code>, one file</td><td>{Facts.fact!("size_bytes")}</td><td>{Facts.fact!("size_gzip")}</td><td>{Facts.fact!("size_brotli")}</td><td>{Facts.fact!("size_render_us")} µs</td></tr>
+						<tr><td><code>--opt=speed</code>, one file</td><td>{Facts.fact!("speed_bytes")}</td><td>{Facts.fact!("speed_gzip")}</td><td>{Facts.fact!("speed_brotli")}</td><td>{Facts.fact!("speed_render_us")} µs</td></tr>
+						<tr class="chosen"><td><code>--opt=speed</code>, cut by page <span class="chosen-mark">this site</span></td><td>{Facts.fact!("client_bytes")}</td><td>{Facts.fact!("client_gzip")}</td><td>{Facts.fact!("client_brotli")}</td><td>{Facts.fact!("client_render_us")} µs</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				Specializing Roc's lambda sets makes this site's wasm the smallest download, and is what lets it
-				be cut by page; <code>--opt=speed</code> renders a little faster and is the biggest raw. Compiling this site's wasm
+				<code>--opt=size</code> makes a smaller file; <code>rocx build</code> builds for speed, since a page
+				loads its own code alone and keeps the engine (<code>rocx build --opt size</code> builds the other way).
+				All three specialize Roc's lambda sets, which is what lets the wasm be cut by page. Compiling this site's wasm
 				took {Facts.fact!("client_compile_ms")} ms in Node. The page's JavaScript, <code>start.js</code> with
 				<code>engine.js</code> minified as rocx writes it into the browser's copy, is
 				{Facts.fact!("runtime_gzip")} gzipped. A release or a static copy (<code>rocx build</code>,

@@ -389,25 +389,20 @@ Android := [].{
 		}
 
 	## The phones' half for Android, as an installed version has it, into `<out>/` (`rocx self-build --host android`,
-	## for release/pack.sh): `platform/`, what an app's Roc is linked with, and `android/`, the
+	## for release/pack.sh): `android/`, the
 	## library and the parts, each part's classes beside its dex: an app's Kotlin is
 	## compiled against them, and `--shrink` starts from them.
 	release! : Str, Bool, Str => Try({}, [Failed(Str)])
 	release! = |rocx, styled, out| {
 		_ = Native.sources!(rocx)?
 		kit = Android.kit!({ rocx, dir: "", styled })?
-		platform = Fs.dirname(Hosts.phone_platform!(rocx, Hosts.zig!(rocx))?)
 		half = Android.half!(kit, { google: Bool.True })?
 		into = Fs.join([out, "android"])
-		Fs.make_dirs!(Fs.join([out, "platform", "targets", "wasm32"]))
 		Fs.make_dirs!(into)
 		# In place of what was there: a copy of a read-only file (a Kotlin from Nix) is read-only too.
 		put! = |from, to| {
 			Fs.delete!(to)
 			Native.copy!(from, to)
-		}
-		for name in Fs.entries!(platform).keep_if(|each| each.ends_with(".roc")).append(Fs.join(["targets", "wasm32", "host.wasm"])) {
-			put!(Fs.join([platform, name]), Fs.join([out, "platform", name]))?
 		}
 		put!(half.host, Fs.join([into, "librocx.so"]))?
 		sheet = match half.google {
@@ -580,6 +575,8 @@ Android := [].{
 	## native/android's host, built: librocx.so.
 	host! : Kit, Str, Native.Rust => Try(Str, [Failed(Str)])
 	host! = |kit, bin, rust| {
+		rocx = Fs.dirname(kit.native)
+		_ = Hosts.half!(rocx, Hosts.zig!(rocx))?
 		cargo = Native.with_rust(Cmd.new("cargo").args(["build", "--release", "--target", Android.triple, "-p", "rocx-android"]).cwd(kit.native), rust)
 			.env("CARGO_ENCODED_RUSTFLAGS", Native.no_home!(kit.native))
 			.env("CC_aarch64_linux_android", Android.clang(bin))
@@ -883,7 +880,7 @@ Android := [].{
 		wasm = Fs.join([given.work, "app.wasm"])
 		if !(asked.host_only and File.exists!(wasm)) {
 			Native.app!({ rocx: given.rocx, roc: given.roc, dir: asked.dir, client, stories: asked.stories, styled: given.styled })?
-			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: wasm }))?
+			Term.step!(given.styled, "app · --opt=${asked.opt}", || Native.module!({ rocx: given.rocx, roc: given.roc, opt: asked.opt, client, out: given.work }))?
 		}
 		Ok({ client, wasm })
 	}

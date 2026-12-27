@@ -77,19 +77,11 @@ Playground := [].{
 		}
 		Playground.copy_newer!(compiler, Fs.join([dir, "compiler.wasm"]))?
 		Playground.copy_newer!(Fs.join([root, "web", "engine.js"]), Fs.join([dir, "engine.js"]))?
-		# web/platform's host, which the images and the sources below take. The site's own build
-		# links a host of its own, so a fresh clone (CI's) has none until this builds it; it is
-		# built again only when its Rust is newer.
-		match Hosts.web_host!(root, Hosts.zig!(root)) {
-			Ok({}) => {}
-			Err(Failed(why)) => return Err(Problem("the playground's host: ${why}"))
-		}
-		host = Fs.join([root, "web", "platform", "targets", "wasm32", "host.wasm"])
-		Playground.images!(root, roc, host, Fs.join([dir, "images"]))?
+		web_platform = Playground.platform!(root)?
+		Playground.images!(root, roc, Fs.join([web_platform, "targets", "wasm32", "host.wasm"]), Fs.join([dir, "images"]))?
 		_ = Fs.write!(made_by, roc)
-		# web/platform's modules and its host, at /rocx/web/platform in the compiler's memory: the
+		# The platform's modules and its host, at /rocx/web/platform in the compiler's memory: the
 		# playground's app is /rocx/playground/main.roc, beside them.
-		web_platform = Fs.join([root, "web", "platform"])
 		sources =
 			Fs.files!(web_platform, ".roc", |_| Bool.False)
 				.map(|path| Fs.relative(web_platform, path))
@@ -117,6 +109,42 @@ Playground := [].{
 		Ok({})
 	}
 
+	## The playground's platform, in site/build/playground-platform: web/platform with the engine in it
+	## (`Hosts.linked_host!`), so that the compiler, which links in the page, makes one wasm of an app and
+	## what it runs over (elsewhere rocx links them apart, D-279). Each file is written when it changed.
+	platform! : Str => Try(Str, [Problem(Str)])
+	platform! = |root| {
+		host =
+			match Hosts.linked_host!(root, Hosts.zig!(root)) {
+				Ok(path) => path
+				Err(Failed(why)) => return Err(Problem("the playground's host: ${why}"))
+			}
+		source = Fs.join([root, "web", "platform"])
+		into = Fs.join([root, "site", "build", "playground-platform"])
+		Playground.copy_newer!(host, Fs.join([into, "targets", "wasm32", "host.wasm"]))?
+		for path in Fs.files!(source, ".roc", |_| Bool.False) {
+			name = Fs.relative(source, path)
+			text = Fs.read_or_empty!(path)
+			written = if (name == "main.roc") Playground.linked_header(text)? else text
+			to = Fs.join([into, name])
+			if Fs.read_or_empty!(to) != written {
+				_ = Fs.write!(to, written)
+			}
+		}
+		Ok(into)
+	}
+
+	## web/platform's header with a host linked in, and what the page calls exported.
+	linked_header : Str -> Try(Str, [Problem(Str)])
+	linked_header = |header|
+		match header.split_on("inputs: [app],\n\t\t\toutput: Archive,\n") {
+			[before, after] => {
+				exports = Hosts.engine_exports.keep_if(|name| name != "rocx_entries").map(|name| "\"${name}\"")
+				Ok("${before}inputs: [\"host.wasm\", app],\n\t\t\toutput: Shared,\n\t\t\texports: [${Str.join_with(exports, ", ")}],\n\t\t\tinitial_stack_size: 1048576,\n${after}")
+			}
+			_ => Err(Problem("web/platform/main.roc: its wasm32 target isn't written as rocx expects (`inputs: [app]`, `output: Archive`)"))
+		}
+
 	## The playground's app: the component in App.rocx (transpiled to App.roc), on the web platform,
 	## with no router and no document around it, so the engine mounts it into the preview.
 	main_text : Str
@@ -136,7 +164,7 @@ Playground := [].{
 		# The scratch app names its platform by a path relative to it, as an app must.
 		scratch = Fs.join([root, "site", "build", "playground-images"])
 		Fs.make_dirs!(scratch)
-		_ = Fs.write!(Fs.join([scratch, "main.roc"]), "app [main!] { pf: platform \"../../../web/platform/main.roc\" }\n\nimport pf.Html\n\nmain! : () => Html\nmain! = || Html.text(\"\")\n")
+		_ = Fs.write!(Fs.join([scratch, "main.roc"]), "app [main!] { pf: platform \"../playground-platform/main.roc\" }\n\nimport pf.Html\n\nmain! : () => Html\nmain! = || Html.text(\"\")\n")
 		args = ["build", "--target=wasm32", "--opt=dev", "--wasm-images=${into}", "--output=${Fs.join([scratch, "app.wasm"])}", Fs.join([scratch, "main.roc"])]
 		match Cmd.new(roc).args(args).env("NO_COLOR", "1").output!() {
 			Ok(done) if done.code == 0 and Fs.exists!(support) and Fs.exists!(host_image) => Ok({})
@@ -158,3 +186,6 @@ Playground := [].{
 		}
 	}
 }
+
+expect Playground.linked_header("x").is_err()
+expect (Playground.linked_header("\t\t\tinputs: [app],\n\t\t\toutput: Archive,\n\t\t}") ?? "").contains("inputs: [\"host.wasm\", app],\n\t\t\toutput: Shared,\n\t\t\texports: [\"rocx_start\", ")

@@ -408,9 +408,9 @@ deploy-pages: site
         exit 1
     fi
     bytes=$(wc -c < "$wasm" | tr -d ' ')
-    # just site's is about 1.7 MB (2026-11-26; 1.4 MB on 2026-11-24), a dev build's 4.7 to 5.8 MB.
-    if [ "$bytes" -gt 3000000 ]; then
-        echo "Not published: site/dist/rocx/app.wasm is $((bytes / 1024)) KB, a dev build's (just site's is about 1.7 MB)." >&2
+    # just site's is main alone, cut by page: about 290 KB (2026-12-27). A dev build's is one file, some MB.
+    if [ "$bytes" -gt 1500000 ]; then
+        echo "Not published: site/dist/rocx/app.wasm is $((bytes / 1024)) KB, a dev build's (just site's is about 290 KB)." >&2
         echo "A dev build (just dev) wrote site/build while just site copied it: stop just dev, or restart it, then try again." >&2
         exit 1
     fi
@@ -534,18 +534,18 @@ test-server: server-host web-host
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
 # `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) with a stand-in for the app's
-# Roc (`dynamic`), with the server's render beside it (`render`, which a run turns on: the hydration
+# Roc (`std`), with the server's render beside it (`render`, which a run turns on: the hydration
 # tests'), and as the server renders with it (`server`); the hosts' (server/host and cli/host: a test
 # build leaves out the `main` each defines for Roc, and links with no app), the splitter's (split/,
 # D-226: on modules made for its tests), and the phones' (native/core: the renderer, the
 # services and what runs an app's wasm; native/bridge: the way across, D-267), on this machine. No app, no Roc: cargo alone. The engine's behaviour is tested on its
-# own document with a stand-in for the app's Roc (engine/src/tests), which needs `dynamic`.
+# own document with a stand-in for the app's Roc (engine/src/tests), which needs `std`.
 test-engine:
     #!/usr/bin/env bash
     set -euo pipefail
     if ! command -v cargo >/dev/null; then export RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo PATH=$PWD/.tools/rust/cargo/bin:$PATH; fi
-    cargo test -q --manifest-path engine/Cargo.toml --features dynamic
-    cargo test -q --manifest-path engine/Cargo.toml --features dynamic,render
+    cargo test -q --manifest-path engine/Cargo.toml --features std
+    cargo test -q --manifest-path engine/Cargo.toml --features std,render
     cargo test -q --manifest-path engine/Cargo.toml --features server
     cargo test -q --manifest-path server/host/Cargo.toml
     cargo test -q --manifest-path cli/host/Cargo.toml
@@ -576,7 +576,7 @@ fmt-rust *args:
 # Rust's lints: first that every crate is formatted (`just fmt-rust --check`), then clippy on every
 # crate, as each is built, its tests too. rocx-engine with the features
 # each host builds it with: the server's (`server`), the phones' (`machine`, D-267), its tests'
-# (`dynamic`) and its defaults, and a browser's on wasm32 (every feature, none, and the tests' `render`); the
+# (`std`) and its defaults, and a browser's on wasm32 (every feature, none, and the tests' `render`); the
 # hosts: server/host with every database engine and with SQLite alone, cli/host, the splitter
 # (split/), web/host on wasm32
 # with each set of its features, web/memory here and on wasm32; the phones' crates (native/) here,
@@ -625,8 +625,8 @@ lint-rust:
     # Each run: a crate's folder, the target (- for this machine), cargo's flags.
     runs=(
         "engine|-|--all-targets --features server"
-        "engine|-|--all-targets --features dynamic"
-        "engine|-|--all-targets --features dynamic,render"
+        "engine|-|--all-targets --features std"
+        "engine|-|--all-targets --features std,render"
         "engine|-|--all-targets"
         "engine|-|--features machine"
         "engine|wasm32-unknown-unknown|--no-default-features --features browser,full"
@@ -900,7 +900,7 @@ examples *names: server-host web-host
 
 # Every example app, and every package's example (or the ones named: `just examples-release journal
 # packages/auth/example`), as it is deployed: `rocx build` (its server --opt=speed with the database
-# engine its program names, its browser's wasm --opt=size), then its node tests against a server
+# engine its program names, its browser's wasm --opt=speed too), then its node tests against a server
 # built --opt=speed (`ROCX_TEST_OPT=speed`, which buildForTests reads). The compiler's optimized
 # build meets bugs a dev build doesn't (test/compiler-bugs/), and `rocx check` and `just examples`
 # check the dev build. Slow (each server built for speed twice); run it before a compiler pin bump,
@@ -934,10 +934,10 @@ examples-release *names: server-host web-host
 server-host:
     {{ rocx }} self-build --host server
 
-# The browser's host (web/host, Rust), which every app's wasm is linked with, as `rocx dev` and
-# site/build.mjs build it (`rocx self-build --host web`): web/platform/targets/wasm32/host.wasm,
-# when it isn't there or its Rust is newer (cargo's library for wasm32, made the object Roc links
-# by `zig wasm-ld -r`).
+# The browser's engine (web/host, Rust), which every app's wasm runs over (D-279), as `rocx dev` and
+# site/build.mjs build it (`rocx self-build --host web`): web/platform/targets/wasm32/engine.wasm, and
+# host.wasm beside it, the object it and a release's are linked from (cargo's library for wasm32, made
+# one by `zig wasm-ld -r`), when they aren't there or its Rust is newer.
 web-host:
     {{ rocx }} self-build --host web
 
@@ -963,7 +963,7 @@ sizes *args:
     node test/sizes.mjs {{ args }}
 
 # Measures the example apps for the docs' examples page (/examples) into site/example-apps.json:
-# each one's browser half (its wasm, --opt=size) raw, gzipped and brotli'd, and what it is made of.
+# each one's browser half (its wasm and the engine's, as rocx build ships them) raw, gzipped and brotli'd, and what it is made of.
 # `just example-apps tasks plate` measures those alone; `just example-apps --bench` also runs echo's
 # server under bombardier (a minute or so; best on a quiet machine). Run it after a change that
 # moves the sizes, and commit the file: the site's build reads it, and doesn't measure.

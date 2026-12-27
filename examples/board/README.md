@@ -36,8 +36,8 @@ the tests make it short): `BOARD_LEASE_TTL_MS=5000 ../../bin/rocx dev`. A line i
 
 ### Build it as it would ship
 
-`rocx dev` builds for development. `rocx build` builds what you deploy: the server optimized for
-speed, with SQLite alone, and the browser's wasm optimized for size. From the repository's root:
+`rocx dev` builds for development. `rocx build` builds what you deploy: the server and the
+browser's wasm optimized for speed, the server with SQLite alone. From the repository's root:
 
 ```sh
 bin/rocx build examples/board     # examples/board/dist: server and static/

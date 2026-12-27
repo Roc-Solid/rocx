@@ -35,7 +35,7 @@ pub const PART_MARKER: &str = "rocx:lazy part ";
 
 /// The function a module imports from `env` where its host loads a part's code (web/host's
 /// `js_part`): without it, nothing loads a part's chunks, so no part is cut out.
-pub const PART_IMPORT: &str = "js_part";
+pub const PART_IMPORT: &str = "roc_part";
 
 /// One page of the app, or one of its `<Lazy>` parts.
 #[derive(Debug, Clone, PartialEq, Eq)]

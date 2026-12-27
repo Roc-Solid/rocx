@@ -46,11 +46,8 @@ templates = []
 std = []
 # The app's Roc in a WebAssembly machine (D-267), a phone's: calls into it, its memory and its boxes'
 # references are the machine's (`roc::set_machine`, native/core's machine.rs). Without it, the app is
-# linked in (`roc_mount`, `roc_run`).
+# called by the addresses it is given (`roc::set_entries`).
 machine = ["std"]
-# The engine's tests': a stand-in for the app's Roc, its two entries given at run time
-# (`roc::set_entries`).
-dynamic = ["std"]
 # The server's render (`server.rs`, D-158): the engine renders a page once to HTML, in
 # an engine of its own per render, its reads answered at once; Roc's memory, guard and calls are the
 # server's (`roc::set_hooks`), and the server's own hosted functions (`request!`, `location!`,

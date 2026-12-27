@@ -24,6 +24,7 @@
 //! data, in one valid file.
 
 use crate::Error;
+use crate::app;
 use crate::graph::Graph;
 use crate::plan::{Home, Plan};
 use crate::proof::Flaw;
@@ -299,6 +300,9 @@ pub fn emit(module: &Module, graph: &Graph, plan: &Plan, with_names: bool) -> Re
         slots[*function as usize].push(*slot);
     }
     let mut table = module.table;
+    // What runs the app calls its entries through the table.
+    let entries = app::entries(module)?;
+    through.extend(entries);
     let mut free = module.slots.keys().next_back().map_or(0, |last| last + 1).max(table.min);
     for function in &through {
         if slots[*function as usize].is_empty() {
@@ -306,9 +310,6 @@ pub fn emit(module: &Module, graph: &Graph, plan: &Plan, with_names: bool) -> Re
             free += 1;
             counts.slots_added += 1;
         }
-    }
-    if counts.slots_added > 0 && module.imported_table {
-        return Err(Error::Unsupported(Unsupported::ImportedTable));
     }
     let grown = free.saturating_sub(table.min);
     table = Limits { min: table.min + grown, max: table.max.map(|max| max + grown) };
@@ -377,34 +378,43 @@ pub fn emit(module: &Module, graph: &Graph, plan: &Plan, with_names: bool) -> Re
     wasm::leb(&mut payload, module.types.len() as u32);
     module.types.iter().for_each(|each| payload.extend_from_slice(each));
     wasm::section(&mut main, 1, &payload);
-    if !module.imports.is_empty() {
-        wasm::section(&mut main, 2, module.imports_raw);
+    // Its imports, the stack pointer among them (`crate::app`): its first global, as it was.
+    payload.clear();
+    wasm::leb(&mut payload, module.imports.len() as u32 + 1);
+    for import in &module.imports {
+        wasm::name(&mut payload, import.module);
+        wasm::name(&mut payload, import.field);
+        payload.push(import.kind.byte());
+        match import.kind {
+            Kind::Function => wasm::leb(&mut payload, import.type_index),
+            Kind::Table => {
+                payload.push(0x70);
+                Limits { min: table.min, max: None }.write(&mut payload);
+            }
+            Kind::Memory => module.memory.write(&mut payload),
+            // None: `app::entries` saw to it.
+            Kind::Global => {}
+        }
     }
+    wasm::name(&mut payload, app::ENV);
+    wasm::name(&mut payload, app::STACK);
+    payload.extend_from_slice(&[Kind::Global.byte(), 0x7f, 1]);
+    wasm::section(&mut main, 2, &payload);
     payload.clear();
     wasm::leb(&mut payload, main_functions);
     for function in (0..own).filter(|function| plan.home[*function] == Home::Main) {
         wasm::leb(&mut payload, module.bodies[function].type_index);
     }
     wasm::section(&mut main, 3, &payload);
-    if !module.imported_table {
-        payload.clear();
-        payload.extend_from_slice(&[1, 0x70]);
-        table.write(&mut payload);
-        wasm::section(&mut main, 4, &payload);
-    }
-    if !module.imported_memory {
-        wasm::section(&mut main, 5, module.memory_raw);
-    }
     payload.clear();
-    wasm::leb(&mut payload, kept_globals - module.imported_globals);
-    for (index, global) in module.globals.iter().enumerate().skip(module.imported_globals as usize)
-    {
+    wasm::leb(&mut payload, kept_globals - 1);
+    for (index, global) in module.globals.iter().enumerate().skip(1) {
         if main_global[index].is_some() {
             payload.extend_from_slice(&[global.value_type, u8::from(global.mutable)]);
             payload.extend_from_slice(global.init);
         }
     }
-    if kept_globals > module.imported_globals {
+    if kept_globals > 1 {
         wasm::section(&mut main, 6, &payload);
     }
     payload.clear();
@@ -434,9 +444,9 @@ pub fn emit(module: &Module, graph: &Graph, plan: &Plan, with_names: bool) -> Re
         wasm::section(&mut main, 8, &payload);
     }
     let mut pairs: Vec<(u32, u32)> = Vec::new();
-    for (slot, function) in &module.slots {
-        if home(*function) == Home::Main {
-            pairs.push((*slot, main_function(*function)));
+    for (function, slots) in (0..).zip(&slots) {
+        if !slots.is_empty() && home(function) == Home::Main {
+            pairs.extend(slots.iter().map(|slot| (*slot, main_function(function))));
         }
     }
     if !pairs.is_empty() {
@@ -512,6 +522,9 @@ pub fn emit(module: &Module, graph: &Graph, plan: &Plan, with_names: bool) -> Re
     if !runs.is_empty() {
         wasm::section(&mut main, 11, &data(&runs));
     }
+    let place = |entry: u32| slots[entry as usize][0];
+    let said = app::said(module.memory.min, table.min, entries.map(place));
+    wasm::section(&mut main, 0, &said);
     if with_names {
         let named: Vec<(u32, &str)> = module
             .names

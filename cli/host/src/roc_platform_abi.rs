@@ -2965,17 +2965,6 @@ pub struct HostSpawnArgs {
     pub arg4: RocStr,
 }
 
-/// Arguments for Host.split!
-/// Roc signature: Str, Str, Str => Try(Str, Str)
-/// Refcounted fields are owned by the hosted function.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HostSplitArgs {
-    pub arg0: RocStr,
-    pub arg1: RocStr,
-    pub arg2: RocStr,
-}
-
 /// Arguments for Host.symlink!
 /// Roc signature: Str, Str => Try({}, Str)
 /// Refcounted fields are owned by the hosted function.
@@ -2997,6 +2986,37 @@ pub struct HostTalkArgs {
     pub arg2: RocStr,
     pub arg3: RocList<RocStr>,
     pub arg4: RocStr,
+}
+
+/// Arguments for Host.wasm_app!
+/// Roc signature: Str, Str, Bool => Try(Str, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWasmAppArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+    pub arg2: bool,
+}
+
+/// Arguments for Host.wasm_engine!
+/// Roc signature: Str, Str => Try(Str, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWasmEngineArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
+}
+
+/// Arguments for Host.wasm_object!
+/// Roc signature: Str, Str => Try({}, Str)
+/// Refcounted fields are owned by the hosted function.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostWasmObjectArgs {
+    pub arg0: RocStr,
+    pub arg1: RocStr,
 }
 
 /// Arguments for Host.watch!
@@ -3115,9 +3135,6 @@ pub type HostRunOk = AnonStruct4789a1b2f954e45c;
 pub type HostSayResult = HostBrotliResult;
 pub type HostSayResultPayload = HostBrotliResultPayload;
 pub type HostSayResultTag = HostBrotliResultTag;
-pub type HostSplitResult = HostReadResult;
-pub type HostSplitResultPayload = HostReadResultPayload;
-pub type HostSplitResultTag = HostReadResultTag;
 pub type HostStdinLineResult = HostReadResult;
 pub type HostStdinLineResultPayload = HostReadResultPayload;
 pub type HostStdinLineResultTag = HostReadResultTag;
@@ -3127,6 +3144,15 @@ pub type HostSymlinkResultTag = HostBrotliResultTag;
 pub type HostTalkResult = HostSpawnResult;
 pub type HostTalkResultPayload = HostSpawnResultPayload;
 pub type HostTalkResultTag = HostSpawnResultTag;
+pub type HostWasmAppResult = HostReadResult;
+pub type HostWasmAppResultPayload = HostReadResultPayload;
+pub type HostWasmAppResultTag = HostReadResultTag;
+pub type HostWasmEngineResult = HostReadResult;
+pub type HostWasmEngineResultPayload = HostReadResultPayload;
+pub type HostWasmEngineResultTag = HostReadResultTag;
+pub type HostWasmObjectResult = HostBrotliResult;
+pub type HostWasmObjectResultPayload = HostBrotliResultPayload;
+pub type HostWasmObjectResultTag = HostBrotliResultTag;
 pub type HostWatchResult = HostBrotliResult;
 pub type HostWatchResultPayload = HostBrotliResultPayload;
 pub type HostWatchResultTag = HostBrotliResultTag;
@@ -4072,16 +4098,6 @@ unsafe extern "C" {
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_spawn(arg0: RocStr, arg1: RocList<RocStr>, arg2: RocStr, arg3: RocList<RocStr>, arg4: RocStr) -> HostSpawnResult;
 
-    /// Hosted symbol for Host.split!
-    /// Roc signature: Str, Str, Str => Try(Str, Str)
-    /// Owned arguments. Release each exactly once before returning, unless it is
-    /// moved into storage or into the result:
-    ///     unsafe { arg0.decref(roc_host); }
-    ///     unsafe { arg1.decref(roc_host); }
-    ///     unsafe { arg2.decref(roc_host); }
-    /// The result is owned by Roc: return exactly one owned reference.
-    pub fn roc_host_split(arg0: RocStr, arg1: RocStr, arg2: RocStr) -> HostReadResult;
-
     /// Hosted symbol for Host.stdin!
     /// Roc signature: {} => Str
     /// The result is owned by Roc: return exactly one owned reference.
@@ -4112,6 +4128,38 @@ unsafe extern "C" {
     ///     unsafe { arg4.decref(roc_host); }
     /// The result is owned by Roc: return exactly one owned reference.
     pub fn roc_host_talk(arg0: RocStr, arg1: RocList<RocStr>, arg2: RocStr, arg3: RocList<RocStr>, arg4: RocStr) -> HostSpawnResult;
+
+    /// Hosted symbol for Host.wasm_app!
+    /// Roc signature: Str, Str, Bool => Try(Str, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_wasm_app(arg0: RocStr, arg1: RocStr, arg2: bool) -> HostReadResult;
+
+    /// Hosted symbol for Host.wasm_engine!
+    /// Roc signature: Str, Str => Try(Str, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_wasm_engine(arg0: RocStr, arg1: RocStr) -> HostReadResult;
+
+    /// Hosted symbol for Host.wasm_layout!
+    /// Roc signature: {} => Str
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_wasm_layout() -> RocStr;
+
+    /// Hosted symbol for Host.wasm_object!
+    /// Roc signature: Str, Str => Try({}, Str)
+    /// Owned arguments. Release each exactly once before returning, unless it is
+    /// moved into storage or into the result:
+    ///     unsafe { arg0.decref(roc_host); }
+    ///     unsafe { arg1.decref(roc_host); }
+    /// The result is owned by Roc: return exactly one owned reference.
+    pub fn roc_host_wasm_object(arg0: RocStr, arg1: RocStr) -> HostBrotliResult;
 
     /// Hosted symbol for Host.watch!
     /// Roc signature: Str, List(Str) => Try({}, Str)

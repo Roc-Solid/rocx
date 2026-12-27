@@ -30,22 +30,6 @@ The feeds and the sitemap need whole URLs. They take them from `PUBLIC_URL`
 Its program names no database, so the server opens SQLite's `data/app.db` where it starts (D-105),
 for the platform's own tables; the journal keeps nothing there. `*.db` files are gitignored.
 
-### Build it by hand
-
-To build each piece yourself, run these from the repository's root. The browser's wasm is
-optimized for size here, as the docs' examples page measures it:
-
-```sh
-just web-host     # the browser platform's host, once (rocx dev builds it too)
-just server-host  # the server platform's host, once
-bin/rocx generate examples/journal --client examples/journal/build/client
-.tools/roc-active build --target=wasm32 --opt=size --output=examples/journal/build/client/static/rocx/app.wasm examples/journal/build/client/main.roc
-.tools/roc-active build --output=examples/journal/build/journal examples/journal/main.roc
-cd examples/journal && build/journal --port 18140 --static build/client/static --static static
-```
-
-Then open http://localhost:18140.
-
 ### Deploy it
 
 ```sh

@@ -1,12 +1,12 @@
 {
-	"measured": "2026-11-29",
-	"commit": "74eec5b",
-	"roc": "rocx-fork-a6628342f1",
-	"machine": "Apple M5, 10 cores",
+	"measured": "2026-12-27",
+	"commit": "cf0f3ffe",
+	"roc": "rocx-fork-43b7454e91",
+	"machine": "Apple M6, 12 cores",
 	"runtime": {
-		"bytes": 99472,
-		"gzip": 26906,
-		"brotli": 23299
+		"bytes": 117602,
+		"gzip": 32078,
+		"brotli": 27480
 	},
 	"examples": [
 		{
@@ -14,19 +14,21 @@
 			"title": "Board",
 			"pages": 3,
 			"endpoints": 20,
-			"lines": 3525,
-			"expects": 83,
-			"tests": 21,
+			"lines": 3595,
+			"expects": 87,
+			"tests": 15,
 			"packages": [
 				"auth",
 				"guard",
-				"presence"
+				"presence",
+				"testing",
+				"time"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 1350845,
-				"gzip": 505701,
-				"brotli": 383943
+				"bytes": 2422630,
+				"gzip": 702064,
+				"brotli": 492202
 			}
 		},
 		{
@@ -34,17 +36,17 @@
 			"title": "Million",
 			"pages": 1,
 			"endpoints": 2,
-			"lines": 514,
+			"lines": 525,
 			"expects": 19,
-			"tests": 5,
+			"tests": 6,
 			"packages": [
 				"virtual"
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 790632,
-				"gzip": 308693,
-				"brotli": 240746
+				"bytes": 995725,
+				"gzip": 283220,
+				"brotli": 213689
 			}
 		},
 		{
@@ -54,7 +56,7 @@
 			"endpoints": 2,
 			"lines": 42,
 			"expects": 0,
-			"tests": 3,
+			"tests": 0,
 			"packages": [],
 			"database": "",
 			"wasm": null
@@ -70,40 +72,43 @@
 			"packages": [],
 			"database": "",
 			"wasm": {
-				"bytes": 674696,
-				"gzip": 267180,
-				"brotli": 209907
+				"bytes": 611050,
+				"gzip": 203003,
+				"brotli": 154154
 			}
 		},
 		{
 			"name": "journal",
 			"title": "Journal",
 			"pages": 7,
-			"endpoints": 4,
-			"lines": 2779,
-			"expects": 80,
-			"tests": 21,
+			"endpoints": 7,
+			"lines": 2833,
+			"expects": 79,
+			"tests": 6,
 			"packages": [
 				"guard",
 				"intl",
 				"markdown",
-				"testing"
+				"openapi",
+				"testing",
+				"time",
+				"tools"
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 1008400,
-				"gzip": 391782,
-				"brotli": 305161
+				"bytes": 1439735,
+				"gzip": 474834,
+				"brotli": 363909
 			}
 		},
 		{
 			"name": "notes",
 			"title": "Notes",
 			"pages": 7,
-			"endpoints": 22,
-			"lines": 3154,
-			"expects": 75,
-			"tests": 28,
+			"endpoints": 21,
+			"lines": 3142,
+			"expects": 76,
+			"tests": 7,
 			"packages": [
 				"auth",
 				"crypto",
@@ -111,14 +116,15 @@
 				"guard",
 				"markdown",
 				"mcp",
+				"openapi",
 				"testing",
 				"tools"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 1140017,
-				"gzip": 440823,
-				"brotli": 338726
+				"bytes": 2001532,
+				"gzip": 588574,
+				"brotli": 439206
 			}
 		},
 		{
@@ -126,22 +132,24 @@
 			"title": "Plate",
 			"pages": 11,
 			"endpoints": 19,
-			"lines": 4047,
-			"expects": 91,
-			"tests": 14,
+			"lines": 4328,
+			"expects": 104,
+			"tests": 17,
 			"packages": [
 				"auth",
 				"charts",
 				"crypto",
 				"forms",
+				"guard",
 				"testing",
+				"time",
 				"tools"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 1629021,
-				"gzip": 594899,
-				"brotli": 443909
+				"bytes": 3307741,
+				"gzip": 859267,
+				"brotli": 658795
 			}
 		},
 		{
@@ -149,58 +157,61 @@
 			"title": "Pomodoro",
 			"pages": 1,
 			"endpoints": 2,
-			"lines": 414,
+			"lines": 450,
 			"expects": 15,
-			"tests": 6,
+			"tests": 3,
 			"packages": [
-				"audio",
-				"vibrate"
+				"device",
+				"testing"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 768838,
-				"gzip": 310928,
-				"brotli": 245461
+				"bytes": 959748,
+				"gzip": 328670,
+				"brotli": 249862
 			}
 		},
 		{
 			"name": "quiz",
 			"title": "Pinwheel",
 			"pages": 5,
-			"endpoints": 7,
-			"lines": 3629,
-			"expects": 92,
-			"tests": 8,
+			"endpoints": 8,
+			"lines": 3763,
+			"expects": 97,
+			"tests": 5,
 			"packages": [
-				"audio",
 				"charts",
+				"crypto",
+				"device",
 				"forms",
-				"presence"
+				"presence",
+				"testing"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 1408680,
-				"gzip": 522996,
-				"brotli": 396827
+				"bytes": 2241926,
+				"gzip": 700156,
+				"brotli": 535817
 			}
 		},
 		{
 			"name": "rack",
 			"title": "Rack",
-			"pages": 2,
+			"pages": 3,
 			"endpoints": 0,
-			"lines": 3128,
-			"expects": 62,
-			"tests": 10,
+			"lines": 4654,
+			"expects": 66,
+			"tests": 23,
 			"packages": [
+				"device",
 				"intl",
-				"local"
+				"qr"
 			],
 			"database": "",
 			"wasm": {
-				"bytes": 1250659,
-				"gzip": 478805,
-				"brotli": 367165
+				"bytes": 1904190,
+				"gzip": 597892,
+				"brotli": 453606
 			}
 		},
 		{
@@ -208,7 +219,7 @@
 			"title": "sqlite-vs-turso",
 			"pages": 0,
 			"endpoints": 2,
-			"lines": 839,
+			"lines": 848,
 			"expects": 6,
 			"tests": 1,
 			"packages": [
@@ -222,19 +233,21 @@
 			"title": "Tasks",
 			"pages": 4,
 			"endpoints": 10,
-			"lines": 2302,
-			"expects": 49,
-			"tests": 20,
+			"lines": 2339,
+			"expects": 55,
+			"tests": 10,
 			"packages": [
 				"auth",
+				"crypto",
 				"forms",
-				"testing"
+				"testing",
+				"time"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 1313504,
-				"gzip": 495702,
-				"brotli": 377301
+				"bytes": 2189766,
+				"gzip": 648201,
+				"brotli": 493867
 			}
 		},
 		{
@@ -242,24 +255,27 @@
 			"title": "Status",
 			"pages": 6,
 			"endpoints": 14,
-			"lines": 3308,
-			"expects": 102,
-			"tests": 13,
+			"lines": 3315,
+			"expects": 101,
+			"tests": 9,
 			"packages": [
 				"admin",
 				"auth",
 				"charts",
 				"crypto",
 				"email",
+				"guard",
+				"intl",
 				"jobs",
 				"otel",
-				"testing"
+				"testing",
+				"time"
 			],
 			"database": "SQLite",
 			"wasm": {
-				"bytes": 1199368,
-				"gzip": 445691,
-				"brotli": 336158
+				"bytes": 2933125,
+				"gzip": 834188,
+				"brotli": 616869
 			}
 		}
 	],

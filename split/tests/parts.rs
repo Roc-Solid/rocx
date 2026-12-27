@@ -11,7 +11,7 @@ use rocx_split::graph::Graph;
 use rocx_split::pages;
 use rocx_split::plan::{Rules, plan};
 use rocx_split::proof::{Flaw, prove};
-use rocx_split::wasm::{Module, defined_functions};
+use rocx_split::wasm::Module;
 use rocx_split::{Options, Split, split};
 
 /// Every piece a chunk of its own: nothing is small, and a unit may load any number.
@@ -20,11 +20,11 @@ fn exact() -> Options {
 }
 
 fn cut(fixture: &Fixture) -> Split {
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     let options = exact();
-    let split = split(&module, &host, pages::listed, &options).expect("the module splits");
+    let split = split(&module, Some(pages::listed), &options).expect("the module splits");
     invariants(&module, &split);
-    let again = rocx_split::split(&module, &host, pages::listed, &options).expect("again");
+    let again = rocx_split::split(&module, Some(pages::listed), &options).expect("again");
     assert!(split.files() == again.files(), "the same input gives the same bytes");
     split
 }
@@ -104,7 +104,7 @@ fn a_parts_code_is_a_chunk_it_loads_when_it_shows() {
 
 #[test]
 fn a_part_whose_host_cant_load_it_is_left_and_its_code_loads_with_the_page() {
-    // No `env.js_part`: the host was built without `<Lazy>`'s feature, so nothing would load the
+    // No `env.roc_part`: the host was built without `<Lazy>`'s feature, so nothing would load the
     // part's chunks. The part stays where it is, counted.
     let mut fixture = Fixture::new();
     let heavy = fixture.constant("heavy", 40);
@@ -141,9 +141,9 @@ fn a_part_with_no_chunks_of_its_own_is_named_with_none() {
     let page2 =
         fixture.function("page2", NO_ARGS, vec![Op::Const(1), Op::Const(2), Op::Raw(vec![ADD])]);
     fixture.pages(&[page0, page1, page2]);
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     let options = Options { names: true, ..Options::default() };
-    let split = split(&module, &host, pages::listed, &options).expect("the module splits");
+    let split = split(&module, Some(pages::listed), &options).expect("the module splits");
     assert_eq!(split.shows, [vec![0], vec![], vec![]]);
     assert!(of_part(&split, 0).is_empty(), "the part's code is in main");
     assert_eq!(line(&split, 0).1, [("0a1b2c3d".to_string(), Vec::new())]);
@@ -270,11 +270,10 @@ fn a_plan_whose_page_doesnt_show_a_part_it_opens_fails_its_proof() {
     let page0 = fixture.function("page0", NO_ARGS, showing(part, 2));
     let page1 = fixture.constant("page1", 7);
     fixture.pages(&[page0, page1]);
-    let (module, host) = fixture.build();
+    let module = fixture.build();
     let module = Module::read(&module).expect("the module reads");
-    let host = defined_functions(&host).expect("the host reads").into_iter().collect();
-    let graph = Graph::of(&module, &host).expect("the graph");
-    // The graph's nodes are the module's own functions (then its data): `js_part` is imported.
+    let graph = Graph::of(&module).expect("the graph");
+    // The graph's nodes are the module's own functions (then its data): `roc_part` is imported.
     let page0 = page0 - module.imported_functions;
     let found = pages::listed(&module, &graph).expect("the pages");
     let parts = pages::parts(&module, &graph).found;

@@ -39,9 +39,9 @@ Under `rocx dev`, the components' stories are at http://localhost:8080/__rocx/st
 
 ### Build it as it would ship
 
-`rocx dev` builds for development. `rocx build` builds what you deploy: the server optimized for
-speed, with SQLite alone, and the browser's wasm optimized for size, with the app's `static/` beside
-it. From the repository's root:
+`rocx dev` builds for development. `rocx build` builds what you deploy: the server and the
+browser's wasm optimized for speed, the server with SQLite alone, and the app's `static/` beside
+them. From the repository's root:
 
 ```sh
 bin/rocx build examples/quiz     # examples/quiz/dist: server and static/

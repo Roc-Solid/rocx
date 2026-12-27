@@ -133,9 +133,9 @@ for archive in "${archives[@]}"; do
 	done
 	built_at "$hosts/$(rocx_target "$archive")"
 done
-need "$hosts/wasm32/host.wasm" "just release-hosts wasm32"
+for file in host.wasm engine.wasm; do need "$hosts/wasm32/$file" "just release-hosts wasm32"; done
 built_at "$hosts/wasm32"
-for file in platform/main.roc platform/targets/wasm32/host.wasm android/librocx.so android/parts/{shell,kotlin,verifier,google}/classes.dex; do need "$hosts/android/native/$file" "just release-hosts android"; done
+for file in android/librocx.so android/parts/{shell,kotlin,verifier,google}/classes.dex; do need "$hosts/android/native/$file" "just release-hosts android"; done
 built_at "$hosts/android"
 if [ -f LICENSE ]; then license=LICENSE; else strict "no LICENSE at the repo's root: the release needs its text"; license=""; fi
 if [ -z "$(git ls-files templates/app)" ]; then
@@ -202,7 +202,7 @@ for archive in "${archives[@]}"; do
 	done < "$tmp/files"
 	for name in $shared; do cp "web/platform/$name.roc" "$stage/server/platform/$name.roc"; done
 	mkdir -p "$stage/web/platform/targets/wasm32"
-	cp "$hosts/wasm32/host.wasm" "$stage/web/platform/targets/wasm32/host.wasm"
+	cp "$hosts/wasm32/host.wasm" "$hosts/wasm32/engine.wasm" "$stage/web/platform/targets/wasm32/"
 	# What `rocx build --android` makes an app of with no clone (D-277).
 	cp -R "$hosts/android/native/." "$stage/native/"
 	mkdir -p "$stage/native/bin"

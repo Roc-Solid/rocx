@@ -1,7 +1,7 @@
 //! The splitter on real apps' modules, when a directory of them is given: `ROCX_SPLIT_APPS` names
-//! a directory under which each app has a folder with `relocs.wasm` (its browser wasm, linked
-//! with its relocations kept) and `host.wasm` (the host's object it was linked with) in it.
-//! Without it the test says so and passes: no build of rocx's writes such a module yet.
+//! a directory under which each app has a folder with `linked.wasm` in it (its Roc, linked
+//! alone with its relocations kept: rocx's `build/split`). Without it the test
+//! says so and passes.
 
 mod common;
 
@@ -9,9 +9,9 @@ use common::{invariants, node, run};
 use rocx_split::{Options, pages, split};
 use std::path::{Path, PathBuf};
 
-/// The folders under `dir`, a few levels down, that hold an app's two files.
+/// The folders under `dir`, a few levels down, that hold an app's module.
 fn apps(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
-    if dir.join("relocs.wasm").is_file() && dir.join("host.wasm").is_file() {
+    if dir.join("linked.wasm").is_file() {
         found.push(dir.to_path_buf());
     }
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -29,20 +29,17 @@ fn real_apps_split() {
     let mut found = Vec::new();
     apps(Path::new(&dir), 3, &mut found);
     found.sort();
-    assert!(
-        !found.is_empty(),
-        "no app's relocs.wasm and host.wasm under {}",
-        Path::new(&dir).display()
-    );
+    assert!(!found.is_empty(), "no app's linked.wasm under {}", Path::new(&dir).display());
     for app in found {
-        let module = std::fs::read(app.join("relocs.wasm")).expect("the module");
-        let host = std::fs::read(app.join("host.wasm")).expect("the host's object");
-        let find: pages::Finder = pages::listed;
-        let named = split(&module, &host, find, &Options { names: true, ..Options::default() });
+        let module = std::fs::read(app.join("linked.wasm")).expect("the module");
+        // An app of one page has no list of them.
+        let bytes = |text: &str| module.windows(text.len()).any(|each| each == text.as_bytes());
+        let find: Option<pages::Finder> = bytes(pages::MARKER).then_some(pages::listed);
+        let named = split(&module, find, &Options { names: true, ..Options::default() });
         let named = named.unwrap_or_else(|error| panic!("{}: {error}", app.display()));
         invariants(&module, &named);
-        let bare = split(&module, &host, find, &Options::default()).expect("it splits");
-        let again = split(&module, &host, find, &Options::default()).expect("it splits again");
+        let bare = split(&module, find, &Options::default()).expect("it splits");
+        let again = split(&module, find, &Options::default()).expect("it splits again");
         assert!(
             bare.files() == again.files(),
             "{}: the same input gives the same bytes",

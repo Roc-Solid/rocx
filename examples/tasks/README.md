@@ -29,23 +29,6 @@ three lists and a dozen tasks. To keep the file elsewhere, pass the server an op
 `rocx dev` makes a dev build, so the components' stories are at
 http://localhost:8080/__rocx/stories.
 
-### Build it by hand
-
-To build each piece yourself, run these from the repository's root. The browser's wasm is
-optimized for size here, as the docs' examples page measures it:
-
-```sh
-just web-host     # the browser platform's host, once (rocx dev builds it too)
-just server-host  # the server platform's host, once
-bin/rocx generate examples/tasks --client examples/tasks/build/client
-.tools/roc-active build --target=wasm32 --opt=size --output=examples/tasks/build/client/static/rocx/app.wasm examples/tasks/build/client/main.roc
-.tools/roc-active build --output=examples/tasks/build/tasks examples/tasks/main.roc
-cd examples/tasks && build/tasks --port 18110 --static build/client/static
-```
-
-Then open http://localhost:18110. Add `--dev` to the last command to see crashes in the page, and to
-have open pages reload when the server restarts.
-
 ### Deploy it
 
 ```sh

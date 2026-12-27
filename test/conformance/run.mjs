@@ -48,7 +48,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, wr
 import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { roc as findRoc, browserProgram, buildWebHost, phoneBuildFlags, renderBuildFlags, renderPlatform } from "../../test/repo.mjs";
+import { browserProgram, buildWasm, phoneModule, webEngine } from "../../test/repo.mjs";
 import { engines, launch, launchGecko, findChrome, findGecko } from "../../web/test/browser.mjs";
 import { PAGES, describe } from "./pages.mjs";
 import { diff, lines, normalize, select } from "./normalize.mjs";
@@ -92,8 +92,6 @@ const withComments = option("comments", "on") !== "off";
 const pages = PAGES.filter((page) => !pageNames || pageNames.includes(page.name));
 if (pageNames) for (const name of pageNames) if (!PAGES.some((page) => page.name === name)) throw new Error(`no page ${name} (pages: ${PAGES.map((page) => page.name).join(", ")})`);
 
-const roc = findRoc();
-
 function run(command, args, options = {}) {
 	const result = spawnSync(command, args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, ...options });
 	if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} (${result.status}):\n${result.stdout}${result.stderr}`);
@@ -104,50 +102,47 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- Building ----
 
-/** What a page runs, built: `{ wasm, server?, phone? }` (the browser's wasm, the page's
- * server half, a phone's wasm of the app). `tree`: whose rocx, host and web/ build the
- * browser's half; the server half is always this tree's (`serverHalf`). */
-function build(page, { tree = root, native = false, tag = "" } = {}) {
+/** What a page runs, built: `{ wasm, engine, server?, phone? }` (the app's wasm and the engine's it runs
+ * over in a browser, the page's server half, a phone's wasm of the app). `tree`: whose rocx, engine and
+ * web/ the browser's half is built with; the server half is always this tree's (`serverHalf`). */
+async function build(page, { tree = root, native = false, tag = "" } = {}) {
 	const dir = join(out, `${page.name}${tag}`);
 	mkdirSync(dir, { recursive: true });
-	const rocx = join(tree, "bin", "rocx");
-	const built = { dir, wasm: join(dir, "app.wasm") };
+	const from = await builds(tree);
+	const built = { dir, wasm: join(dir, "app.wasm"), engine: from.webEngine() };
+	let client = join(tree, page.app);
 	if (page.mode === "document") {
-		const appDir = join(tree, page.app);
-		run(rocx, ["generate", appDir, "--client", join(dir, "client")], { cwd: tree });
-		// The browser's wasm from its own program (the paged root's, D-226, where the tree writes one);
-		// a phone builds main.roc (`built.client`).
-		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.wasm}`, browserProgram(join(dir, "client"))], { cwd: tree });
+		run(join(tree, "bin", "rocx"), ["generate", join(tree, page.app), "--client", join(dir, "client")], { cwd: tree });
+		// The browser's wasm from its own program (the paged root's, D-226); a phone builds main.roc.
+		from.buildWasm(browserProgram(join(dir, "client")), built.wasm, { opt: "dev" });
 		built.server = serverHalf(join(root, page.app, "nav_server.roc"), join(dir, "server.wasm"));
-		built.client = join(dir, "client", "main.roc");
+		client = join(dir, "client", "main.roc");
 	} else {
-		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.wasm}`, join(tree, page.app)], { cwd: tree });
-		built.client = join(tree, page.app);
+		from.buildWasm(client, built.wasm, { opt: "dev" });
 		if (page.mode === "hydrate") built.server = serverHalf(join(root, page.app), join(dir, "server.wasm"));
 	}
-	if (native) {
-		built.phone = join(dir, "phone.wasm");
-		run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${built.phone}`, built.client, ...phoneBuildFlags()]);
-	}
+	// The same file on a phone (D-279), but for an app of several pages, whose phone builds the root with
+	// the table of them.
+	if (native) built.phone = page.mode === "document" ? buildWasm(client, join(dir, "phone.wasm"), { opt: "dev" }) : built.wasm;
 	return built;
 }
 
-/** A page's server half: `app` on the tests' platform (the browser's host with its `render`
- * feature), into `output`, which engine.js's renderToString renders as the server does. */
-function serverHalf(app, output) {
-	run(roc, ["build", "--target=wasm32", "--opt=dev", `--output=${output}`, ...renderBuildFlags(app, renderPlatform()), app]);
-	return output;
+/** A tree's own builds (its test/repo.mjs). One from before D-279, whose engine is in the app's wasm, has
+ * none this suite can use. */
+async function builds(tree) {
+	if (tree === root) return { buildWasm, webEngine };
+	const its = await import(join(tree, "test", "repo.mjs"));
+	if (!its.webEngine) throw new Error(`${tree} is from before the engine was a wasm of its own (D-279): compare with a later one`);
+	return its;
 }
 
-/** The test apps through rocx (their .rocx into .roc, Generated/), and the browser's host. */
+/** A page's server half: `app` built into `output`, which engine.js's renderToString renders as the server
+ * does over the tests' engine (`webEngine({ render: true })`). */
+const serverHalf = (app, output) => buildWasm(app, output, { opt: "dev" });
+
+/** The test apps through rocx (their .rocx into .roc, Generated/). */
 function prepare(tree) {
 	run(join(tree, "bin", "rocx"), ["generate", join(tree, "web", "test", "app"), "--client", join(out, "app-client", basename(tree))], { cwd: tree });
-	if (tree === root) buildWebHost();
-	else {
-		// A tree from before the helpers moved into test/ has them at server/build.mjs.
-		const helpers = existsSync(join(tree, "test", "repo.mjs")) ? "./test/repo.mjs" : "./server/build.mjs";
-		run("node", ["-e", `import("${helpers}").then((build) => build.buildWebHost())`], { cwd: tree });
-	}
 }
 
 // ---- The documents, taken ----
@@ -226,6 +221,7 @@ function browserTarget(name, { gecko = false, tree = root, beforeScript = "" } =
 				// The engine's page side, which start.js imports.
 				cpSync(join(tree, "web", "engine.js"), join(dir, "rocx", "engine.js"));
 				cpSync(built.wasm, join(dir, "rocx", "app.wasm"));
+				cpSync(built.engine, join(dir, "rocx", "engine.wasm"));
 				writeFileSync(join(dir, "nav.css"), "nav { font-size: 8px } .tall { height: 40px }");
 				const rendered = await serverRender(built.server);
 				// The browser's engine renders in place only a document of its own build (D-040 §10.3,
@@ -246,12 +242,13 @@ function browserTarget(name, { gecko = false, tree = root, beforeScript = "" } =
 				// between the render's <!--app--> and <!--/app-->).
 				cpSync(join(tree, "web", "engine.js"), join(dir, "engine.js"));
 				cpSync(built.wasm, join(dir, "app.wasm"));
+				cpSync(built.engine, join(dir, "engine.wasm"));
 				const { html, answers: rendered } = await serverRendered(built.server);
 				const page_ = `<!doctype html><html><body><div id="app">${html}${rendered}</div><script type="module">
 ${NO_EFFECTS}
 ${beforeScript}
 import { Engine } from "/engine.js";
-window.runtime = await Engine.load(fetch("/app.wasm"));
+window.runtime = await Engine.load(fetch("/app.wasm"), { over: fetch("/engine.wasm") });
 window.runtime.hydrate(document.getElementById("app"));
 window.ready = true;
 </script></body></html>`;
@@ -264,13 +261,14 @@ window.ready = true;
 				// engine.js's Engine, with load and mount.
 				cpSync(join(tree, "web", "engine.js"), join(dir, "engine.js"));
 				cpSync(built.wasm, join(dir, "app.wasm"));
+				cpSync(built.engine, join(dir, "engine.wasm"));
 				writeFileSync(
 					join(dir, "index.html"),
 					`<!doctype html><html><body><div id="app"></div><script type="module">
 ${NO_EFFECTS}
 ${beforeScript}
 import { Engine } from "/engine.js";
-window.runtime = await Engine.load(fetch("/app.wasm"));
+window.runtime = await Engine.load(fetch("/app.wasm"), { over: fetch("/engine.wasm") });
 window.runtime.mount(document.getElementById("app"));
 window.ready = true;
 </script></body></html>`,
@@ -346,7 +344,7 @@ async function ready(tab, server) {
  * which the engine asks for, takes the answers of and renders anew. */
 async function serverRendered(wasm) {
 	const { Engine } = await import(join(root, "web", "engine.js"));
-	const server = await Engine.load(readFileSync(wasm));
+	const server = await Engine.load(readFileSync(wasm), { over: readFileSync(webEngine({ render: true })) });
 	const { html, answers } = server.renderToString({ path: "/" });
 	return { html, answers: Engine.answersScript(answers) };
 }
@@ -358,7 +356,7 @@ async function hydratedPage(wasm) {
 /** The nav app's server half in Node (engine.js's renderToString), as navigation.test.mjs renders its documents. */
 async function serverRender(wasm) {
 	const { Engine } = await import(join(root, "web", "engine.js"));
-	const server = await Engine.load(readFileSync(wasm));
+	const server = await Engine.load(readFileSync(wasm), { over: readFileSync(webEngine({ render: true })) });
 	const said = (word) => JSON.stringify({ status: 200, body: JSON.stringify(`Said: ${word}`) });
 	const words = ["home", "a", "notes", ...Array.from({ length: 10 }, (_, n) => String(n)), "books", "games", "color-none", "color-red", "color-blue"];
 	return (target, request) => {
@@ -376,6 +374,8 @@ function engineTarget() {
 		name: "engine",
 		available: () => canRunEngine,
 		async start() {
+			// The module it has in it, which the apps run over (native/core/build.rs).
+			if (!flag("no-build")) phoneModule();
 			if (!flag("no-build")) run("cargo", ["build", "-q", "-p", "rocx-native-mac"], { cwd: join(root, "native") });
 		},
 		async stop() {},
@@ -545,7 +545,7 @@ try {
 			let session;
 			try {
 				const builtFile = join(out, `${page.name}-${target.name}.built.json`);
-				const built = flag("no-build") && existsSync(builtFile) ? JSON.parse(readFileSync(builtFile, "utf8")) : target.build(page);
+				const built = flag("no-build") && existsSync(builtFile) ? JSON.parse(readFileSync(builtFile, "utf8")) : await target.build(page);
 				writeFileSync(builtFile, JSON.stringify(built));
 				session = await target.open(page, built);
 				documents[target.name] = [];

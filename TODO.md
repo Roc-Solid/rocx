@@ -149,12 +149,17 @@ and what is parked, with why.
 - **An installed rocx builds the engine's crates when cargo is there** (D-158): the app's features
   only, as a build from a clone; with no cargo, the whole engine as now. opt-level z for the engine
   is not taken (speed first).
-- **The examples' and tests' wasm specialized** (`--specialize=yes`, D-064), as the site's, a
-  release's and `buildForTests`' are: `just example-apps`, test/e2e, web/test, README's build line;
-  then `just example-apps` measured again.
 
 ### The engine and the browser
 
+- **After the engine became a wasm of its own (D-279):**
+  - `start.js` and `app.wasm` share one version (`?v=`), so a deploy that changes the app alone has a
+    browser download `start.js` again (some 25 KB with brotli). Named by its bytes, as the engine is, it
+    would be kept too; it names the engine, so it still changes with it.
+  - Where the engine's data ends and the app's begins is fixed (2 MiB, 4,096 table places:
+    `split/src/app.rs`), so a page's memory is at least that; hello's needs a third of it.
+  - A phone runs another app's `app.wasm` as well as its own, but has no element to show one in, as a page
+    has an `<iframe>`.
 - **After the split by page (D-226):** an app's browser wasm is cut at its pages (`split/`, the
   planner in `plan.rs`). What that leaves, each in D-226's "Not in it":
   - A `<Lazy>` part (D-254) loads when it first renders, never ahead: Solid's `preload()` (on a
@@ -430,10 +435,7 @@ and what is parked, with why.
 - **A compiler pin bump is five steps by hand, three SHA-256s pasted** (`Justfile`'s
   `roc_fork_commit` and its hashes, `setup` and `release-compilers` each with the per-OS case): one
   small data file that `publish-roc-fork` writes and both read, and a `just pin-bump <commit>`
-  that ends with `just examples-release`. A sixth step since D-226: rocx links an app's browser
-  wasm itself, with a copy of the compiler's arguments (rocx-cli/Static.roc's `link_args`), so a
-  bump compares them with the new pin's `src/cli/linker.zig` (its wasm32 arm) and runs
-  `node --test test/link.test.mjs`, which fails when the two links differ in what a module shows. `just examples-release` could also run in CI nightly and
+  that ends with `just examples-release`. `just examples-release` could also run in CI nightly and
   on a push that moves the pin.
 
 ### Packages and examples
@@ -628,12 +630,10 @@ and what is parked, with why.
 
 ### Docs and the site
 
-- **Sizes on the site that predate the split by page (D-226):** `site/example-apps.json` holds
-  each example's wasm in one file, built by hand with `--opt=size` (`site/example-apps.mjs`'s
-  `browserHalf`), where `rocx build` now ships an app of several pages as main and chunks. The
-  script should measure the build rocx makes (main, and a first load at the smallest, the median
-  and the largest), then `just example-apps`; until then the examples' pages say the number is
-  the one file. The docs site's own facts (`client_*`: the front page's first load, main and its
+- **An example's first load isn't measured:** `site/example-apps.json` holds each example's wasm
+  as `rocx build` ships it, every file together (the engine, main and the chunks). The
+  script should also measure a page's first load (at the smallest, the median and the largest).
+  The docs site's own facts (`client_*`: the front page's first load, main and its
   chunks) are measured by each `just site`; the published copy has the one wasm's until the next
   `just deploy-pages`. The numbers typed into `web/README.md`'s "Not yet" (hello's, the docs
   site's, from D-158 and D-205) are of 2026-12-04 and earlier.

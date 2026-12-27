@@ -242,15 +242,14 @@ view! = |_|
 			/>
 			<p>
 				<code>rocx build</code> turns the <code>.rocx</code> files into Roc and compiles the browser's copy
-				to wasm, optimized for size. It compiles the server's program, optimized for speed, and links it
+				to wasm. It compiles the server's program, both optimized for speed, and links it
 				with the Rust host into <code>dist/server</code>, migrations and plugins' files inside, and only the
 				database engine the program names; <code>dist/static</code> holds the files it serves.
 				<code>--image</code> writes a container image of it, without a Dockerfile.
 				<code>--target arm64musl</code> (or <code>x64musl</code>) cross-compiles a static Linux executable
 				for a container. The executable takes
 				its port, database and the rest as flags or environment variables
-				(<a href={"${Paths.platform_server}#running"}>running it</a>). Each example's README shows the steps
-				one at a time.
+				(<a href={"${Paths.platform_server}#running"}>running it</a>).
 			</p>
 
 			<Heading id="why">Why this shape</Heading>

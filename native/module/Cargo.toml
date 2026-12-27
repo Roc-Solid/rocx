@@ -3,12 +3,12 @@ name = "rocx-module"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "What an app's Roc is linked with for a phone (D-267): Roc's memory in the app's own wasm, and each hosted function passed on to the phone's native engine"
+description = "What an app's Roc runs over on a phone (D-267): Roc's memory in the app's own wasm, and each hosted function passed on to the phone's native engine"
 
 [lib]
 path = "src/lib.rs"
-# A static library `zig wasm-ld -r` makes the relocatable object Roc links the app with, as web/host's
-# is (rocx-cli/Hosts.roc's `phone_platform!`).
+# A static library, which `zig wasm-ld` links into a wasm of its own (rocx-cli/Hosts.roc's `half!`),
+# target/half.wasm, which native/core has in it.
 crate-type = ["staticlib"]
 
 [dependencies]

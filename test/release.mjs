@@ -2,10 +2,10 @@
 // folder made of this clone, whose hosts are built (`hosts`).
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { nativeTarget, roc, root, rocxBinary, zig } from "./repo.mjs";
 
-export const hosts = [join(root, "server", "platform", "targets", nativeTarget(), "libhost.a"), join(root, "web", "platform", "targets", "wasm32", "host.wasm")];
+export const hosts = [join(root, "server", "platform", "targets", nativeTarget(), "libhost.a"), join(root, "web", "platform", "targets", "wasm32", "host.wasm"), join(root, "web", "platform", "targets", "wasm32", "engine.wasm")];
 
 /** A release folder of rocx `version` at `dir`, from this clone, as a release lays it out; the big
  * files (the compiler, the server's host) linked, not copied. `more` puts in what else the test needs
@@ -27,7 +27,7 @@ export function makeRelease(dir, version, { linker = true, more } = {}) {
 	const shared = readFileSync(join(root, "server", "platform", ".gitignore"), "utf8").split("\n").flatMap((line) => /^\/(.+)\.roc$/.exec(line)?.[1] ?? []);
 	for (const name of shared) copyFileSync(join(root, "web", "platform", `${name}.roc`), join(dir, "server", "platform", `${name}.roc`));
 	mkdirSync(join(dir, "web", "platform", "targets", "wasm32"), { recursive: true });
-	copyFileSync(hosts[1], join(dir, "web", "platform", "targets", "wasm32", "host.wasm"));
+	for (const file of hosts.slice(1)) copyFileSync(file, join(dir, "web", "platform", "targets", "wasm32", basename(file)));
 	// The server's host and, for a musl target, the C runtime beside it.
 	const built = dirname(hosts[0]);
 	const targets = join(dir, "server", "platform", "targets", nativeTarget());

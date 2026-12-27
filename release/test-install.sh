@@ -233,6 +233,8 @@ if newcomer "$apps" new shop --db sqlite && [ -f "$apps/shop/.rocx-version" ] &&
 		if grep -q "browser wasm · split · " "$tmp/newcomer.log" && [ -f "$split/app.wasm" ] && [ -f "$split/pages.txt" ] && [ "$chunks" -gt 0 ]; then
 			missing=""
 			for name in $(tr ' ' '\n' < "$split/pages.txt" | sort -u); do [ -f "$split/$name.wasm" ] || missing="$missing $name"; done
+			# The engine's wasm it runs over (D-279), linked from the install's host.wasm.
+			[ -n "$(find "$split" -name 'engine-*.wasm')" ] || missing="$missing engine-<hash>"
 			[ -z "$missing" ] && pass "the new app's wasm is split by page: $(wc -l < "$split/pages.txt" | tr -d ' ') pages, $chunks chunks" || fail "the manifest names chunks that aren't there:$missing"
 		else
 			sed 's/^/  | /' "$tmp/newcomer.log" >&2
@@ -265,7 +267,7 @@ if newcomer "$apps" new shop --db sqlite && [ -f "$apps/shop/.rocx-version" ] &&
 		fail "rocx build ."
 	fi
 	# On Android, with nothing of a clone's (D-277). An update over the air needs none of Android's tools:
-	# it is the app's Roc built on the install's phone platform, its stylesheet compiled by its rocx-css, and
+	# it is the app's Roc, its stylesheet compiled by its rocx-css, and
 	# both signed by its rocx-update, with the key the first try gives.
 	newcomer "$shop" build . --android --update || true
 	key=$(sed -n 's/^ROCX_UPDATES_KEY=//p' "$tmp/newcomer.log")

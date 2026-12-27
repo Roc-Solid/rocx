@@ -125,11 +125,11 @@ async function build(dir, { out, client, dev, opt, specialize }) {
 	run(rocx, ["generate", dir, ...(client ? ["--client", clientDir] : []), ...(dev ? ["--dev"] : [])], { env: { ...process.env, ROC: compiler } });
 	// An app of endpoints alone has no browser's half: rocx generate wrote no main.roc for it.
 	const browser = client && existsSync(join(clientDir, "main.roc"));
-	// The browser's half as the app's release builds it (`rocx build`): its wasm on a host with the
-	// engine's features its code uses, and start.js with only what that wasm reaches, so its tests
+	// The browser's half as the app's release builds it (`rocx build`): its wasm, the engine's
+	// with the features its code uses, and start.js with only what that wasm reaches, so its tests
 	// run what it ships (`rocx internal`'s `browser`: rocx-cli/Static.roc's `browser!`).
 	if (browser) {
-		const done = run(rocx, ["internal"], { input: JSON.stringify({ fn: "browser", args: [resolve(dir), clientDir, "size"] }), env: { ...process.env, ROC: compiler } });
+		const done = run(rocx, ["internal"], { input: JSON.stringify({ fn: "browser", args: [resolve(dir), clientDir] }), env: { ...process.env, ROC: compiler } });
 		const answer = JSON.parse(done.stdout);
 		if (answer.error) throw new Error(`the browser's half of ${dir} didn't build:\n${answer.error.message}`);
 	}

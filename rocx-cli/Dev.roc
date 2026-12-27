@@ -19,6 +19,7 @@ import pf.Time
 import pf.Watch
 import Agents
 import Android
+import AppWasm
 import AppTests
 import Build
 import headless.Chrome
@@ -933,14 +934,10 @@ Dev := [].{
 		# An app of pages has a browser's half (rocx build wrote its main.roc); one of endpoints alone hasn't.
 		client_main = Fs.join([a.client, "main.roc"])
 		if File.exists!(client_main) {
-			Dev.web_host!(a.tools)?
 			wasm = Fs.join([a.client, "static", "rocx", "app.wasm"])
 			# The browser's wasm is built from the paged root (D-226) where the app has two or more pages; a
 			# phone's from main.roc, whose root has the table.
-			Dev.roc_build!(a.tools, ["--target=wasm32", "--opt=${a.opt}", "--output=${wasm}.building", Build.browser_program!(a.client)], "the browser's build")?
-			# One file: what a release's build may have left here (its chunks and manifest) goes, so the
-			# server names no chunks for it.
-			Build.unsplit!(Fs.dirname(wasm))
+			Dev.browser!(a.tools, a.client, a.opt)?
 			$built = $built.append(wasm)
 			match a.phone {
 				On(phone) => Dev.phone_build!(phone, client_main, a.tools)?
@@ -961,14 +958,42 @@ Dev := [].{
 		Ok({})
 	}
 
+	## The browser's copy at `client`, its wasm built at `opt` beside where it goes (`app.wasm.building`,
+	## which the caller puts in its place), one file; and what it runs over, `engine.wasm`: the
+	## engine with all it can do, the same for every app and build of this rocx.
+	browser! : Tools, Str, Str => Try({}, [Failed(Str)])
+	browser! = |tools, client, opt| {
+		engine = Hosts.web_engine!(tools.rocx, tools.zig)?
+		into = Fs.join([client, "static", "rocx"])
+		scratch = Fs.join([Fs.dirname(client), "browser"])
+		_ = AppWasm.app!(
+			{ zig: tools.zig, build!: |args| Dev.roc_build!(tools, args, "the browser's build") },
+			{ program: Build.browser_program!(client), level: opt, paged: Bool.False, out: scratch, scratch },
+		)?
+		# What a release's build may have left here goes: its chunks and manifest, which the server would
+		# name, and its engine.
+		Build.unsplit!(into)
+		# Whatever the times say: another version's rocx may have left a newer one.
+		match File.copy!(engine, Fs.join([scratch, "engine.wasm"])) {
+			Ok({}) => {}
+			Err(CantCopy(why)) => return Err(Failed("rocx dev: ${why}"))
+		}
+		for (made, named) in [("engine.wasm", "engine.wasm"), ("app.wasm", "app.wasm.building")] {
+			match File.rename!(Fs.join([scratch, made]), Fs.join([into, named])) {
+				Ok({}) => {}
+				Err(CantRename(why)) => return Err(Failed("rocx dev: ${why}"))
+			}
+		}
+		Ok({})
+	}
+
 	# ---- A phone (D-063's dev mode) ----
 
 	## `rocx dev --android`'s: where the app's module is built (`work`, <app>/build/android) and
 	## served from (`served`, one more `--static` directory: `/rocx/android/latest.json` names the
-	## latest build, `/rocx/android/app-<build>.wasm` is its module), the platform it is built on
-	## (`Hosts.phone_platform!`), adb, and the
+	## latest build, `/rocx/android/app-<build>.wasm` is its module), adb, and the
 	## platform a build is for (`fingerprint`), which the dev client checks against its own.
-	Phone : { work : Str, served : Str, base : Str, adb : Str, fingerprint : Str, rocx : Str }
+	Phone : { work : Str, served : Str, adb : Str, fingerprint : Str, rocx : Str }
 
 	## What `--android` needs: the Android SDK, for adb and the dev client's APK, with what else that
 	## is built with (`Android.kit!`).
@@ -978,7 +1003,6 @@ Dev := [].{
 			Ok(_) => {}
 			Err(Failed(why)) => return Err(Failed("rocx dev --android: ${why}"))
 		}
-		base = Hosts.phone_platform!(rocx, tools.zig)?
 		work = Fs.join([dir, "build", "android"])
 		served = Fs.join([work, "static"])
 		Fs.make_dirs!(Fs.join([served, "rocx", "android"]))
@@ -989,7 +1013,7 @@ Dev := [].{
 			}
 		platform_dir = Fs.join([rocx, "web", "platform"])
 		hashed = Dev.fnv([Fs.read_or_empty!(Fs.join([platform_dir, "main.roc"])), Fs.read_or_empty!(Fs.join([platform_dir, "Host.roc"])), version])
-		Ok({ work, served, base, adb: Fs.join([Android.sdk!(), "platform-tools", "adb"]), fingerprint: "${hashed} ${version}", rocx })
+		Ok({ work, served, adb: Fs.join([Android.sdk!(), "platform-tools", "adb"]), fingerprint: "${hashed} ${version}", rocx })
 	}
 
 	## Milliseconds since the epoch: a build's name, unique across runs of rocx dev, and when it was
@@ -1017,7 +1041,15 @@ Dev := [].{
 		file = "app-${build}.wasm"
 		dir = Fs.join([phone.served, "rocx", "android"])
 		before = Fs.entries!(dir).keep_if(|name| name.starts_with("app-") and !name.ends_with(".json"))
-		Dev.roc_build!(tools, Hosts.phone_args!({ rocx: phone.rocx, base: phone.base, main: client_main, opt: "dev", out: Fs.join([dir, file]) }), "the phone's build")?
+		scratch = Fs.join([phone.work, "module"])
+		_ = AppWasm.app!(
+			{ zig: tools.zig, build!: |args| Dev.roc_build!(tools, args, "the phone's build") },
+			{ program: client_main, level: "dev", paged: Bool.False, out: scratch, scratch },
+		)?
+		match File.rename!(Fs.join([scratch, "app.wasm"]), Fs.join([dir, file])) {
+			Ok({}) => {}
+			Err(CantRename(why)) => return Err(Failed("rocx dev: ${why}"))
+		}
 		halves = Dev.phone_halves!(phone)
 		Dev.phone_latest!(phone, "latest.next.json", build, file, "", halves)
 		last = before.last() ?? ""
@@ -1347,10 +1379,6 @@ Dev := [].{
 			Ok(ran) => Err(Failed("${Text.trim_end(ran.output)}\nrocx dev: ${what} didn't build"))
 			Err(CantStart(why)) => Err(Failed("rocx dev: ${what}: ${why}"))
 		}
-
-	## The browser's host (Rust), built once, and again when its Rust changes (Hosts.web_host!).
-	web_host! : Tools => Try({}, [Failed(Str)])
-	web_host! = |tools| Hosts.web_host!(tools.rocx, tools.zig)
 
 	## Milliseconds as seconds, with two decimals (`0.35`).
 	seconds : U64 -> Str

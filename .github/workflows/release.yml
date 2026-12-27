@@ -1,7 +1,7 @@
 # A release of rocx (spike/install/DESIGN.md §3 and §6), from a tag the user pushes (v2026.11.25),
 # or by hand (workflow_dispatch) as a dry run that builds and tests everything and publishes
 # nothing. What is built per target (`just release-hosts`) on Linux (arm64musl and x64musl, cross,
-# and host.wasm; the phones' half, D-277, on x86_64, for which Google has the NDK) and on a Mac
+# and host.wasm with engine.wasm; the phones' half, D-277, on x86_64, for which Google has the NDK) and on a Mac
 # (arm64mac); then the archives (`just release-compilers`, `just
 # release-pack`) and the release's notes (`rocx release-notes`, D-187: what changed since the
 # release before); then each archive installed and checked (`release/test-install.sh`) on macOS

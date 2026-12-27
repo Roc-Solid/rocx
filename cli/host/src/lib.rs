@@ -700,60 +700,99 @@ pub extern "C" fn roc_host_lock_note(id: u64, text: RocStr) -> UnitResult {
     )
 }
 
-/// `Wasm.split!` (D-226): the linked module at `module` (its relocations kept), cut by page and by
-/// `<Lazy>` part (D-254) into `out`: main as `app.wasm`, each chunk as `chunk-<hash>.wasm`, and
-/// the manifest `pages.txt`; a chunk file there that isn't this split's goes. `host` is the host's
-/// object the module was linked with, whose functions stay in main. The answer is a line of what
-/// was made (`pages=72 parts=1 chunks=25 main=989085 moved=1873201`); with nothing to move
-/// (`chunks=0`) nothing is written, and the caller keeps the wasm it has. An error says why the
-/// module wasn't split: nothing is written.
+/// `Wasm.object!`: the app's object in the archive `roc build` wrote, ready to be linked alone (its
+/// undefined functions imports), at `out`.
 #[unsafe(no_mangle)]
-pub extern "C" fn roc_host_split(module: RocStr, host: RocStr, out: RocStr) -> TextResult {
-    let (module, host, out) = (taken(module), taken(host), taken(out));
-    text_result(split(&module, &host, std::path::Path::new(&out)))
+pub extern "C" fn roc_host_wasm_object(archive: RocStr, out: RocStr) -> UnitResult {
+    let (archive, out) = (taken(archive), taken(out));
+    unit_result(read_file(&archive).and_then(|bytes| {
+        let object = rocx_split::app::object(&bytes)
+            .and_then(rocx_split::wasm::wanted)
+            .map_err(|error| error.to_string())?;
+        write_file(std::path::Path::new(&out), &object)
+    }))
 }
 
-fn split(module: &str, host: &str, out: &std::path::Path) -> Result<String, String> {
-    let read = |path: &str| std::fs::read(path).map_err(|error| format!("{path}: {error}"));
-    let (module, host) = (read(module)?, read(host)?);
-    let made = rocx_split::split(
-        &module,
-        &host,
-        rocx_split::pages::listed,
-        &rocx_split::Options::default(),
-    )
-    .map_err(|error| error.to_string())?;
+/// `Wasm.app!` (D-226, D-279): the app's module at `linked` (its Roc, linked alone with its relocations
+/// kept), written into `out` as `app.wasm`; where `paged`, cut by page and by `<Lazy>` part (D-254):
+/// `app.wasm` is main then, each chunk `chunk-<hash>.wasm`, and the manifest `pages.txt`. Another
+/// build's chunks and manifest there go. The answer is a line of what was made (`pages=72 parts=1
+/// chunks=25 main=989085 moved=1873201`). An error says why it wasn't: nothing is written.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_wasm_app(linked: RocStr, out: RocStr, paged: bool) -> TextResult {
+    let (linked, out) = (taken(linked), taken(out));
+    text_result(app_wasm(&linked, std::path::Path::new(&out), paged))
+}
+
+/// `Wasm.engine!` (D-279): the engine's wasm at `linked` seen to leave the app its room, and copied into
+/// `out` under its bytes' name, which is the answer (`engine-<hash>`). Another build's there goes.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_wasm_engine(linked: RocStr, out: RocStr) -> TextResult {
+    let (linked, out) = (taken(linked), taken(out));
+    text_result(read_file(&linked).and_then(|bytes| {
+        let name = rocx_split::app::fits(&bytes).map_err(|error| error.to_string())?;
+        put(std::path::Path::new(&out), "engine", &[(format!("{name}.wasm"), bytes)])?;
+        Ok(name)
+    }))
+}
+
+/// `Wasm.layout!`: `rocx_split::app::layout`.
+#[unsafe(no_mangle)]
+pub extern "C" fn roc_host_wasm_layout() -> RocStr {
+    roc_str(&rocx_split::app::layout())
+}
+
+fn read_file(path: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|error| format!("{path}: {error}"))
+}
+
+/// Whole or not at all: what serves the file may be reading it.
+fn write_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let said = |error: std::io::Error| format!("{}: {error}", path.display());
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(format!(".{}.tmp", std::process::id()));
+    std::fs::write(&partial, bytes).map_err(said)?;
+    std::fs::rename(&partial, path).map_err(said)
+}
+
+/// `files` in `out`, and no other `<kind>-<16 hex digits>.wasm`: another build's, which nothing of
+/// this one names.
+fn put(out: &std::path::Path, kind: &str, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    std::fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+    for (name, bytes) in files {
+        write_file(&out.join(name), bytes)?;
+    }
+    let stale = |name: &str| {
+        name.strip_prefix(kind)
+            .and_then(|rest| rest.strip_prefix('-')?.strip_suffix(".wasm"))
+            .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            && !files.iter().any(|(file, _)| file == name)
+    };
+    for entry in std::fs::read_dir(out).into_iter().flatten().flatten() {
+        if entry.file_name().to_str().is_some_and(stale) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
+fn app_wasm(linked: &str, out: &std::path::Path, paged: bool) -> Result<String, String> {
+    let module = read_file(linked)?;
+    let find: Option<rocx_split::pages::Finder> = paged.then_some(rocx_split::pages::listed);
+    let made = rocx_split::split(&module, find, &rocx_split::Options::default())
+        .map_err(|error| error.to_string())?;
     let moved: usize = made.chunks.iter().map(|chunk| chunk.bytes.len()).sum();
-    let said = format!(
+    put(out, "chunk", &made.files())?;
+    if made.chunks.is_empty() {
+        let _ = std::fs::remove_file(out.join("pages.txt"));
+    }
+    Ok(format!(
         "pages={} parts={} chunks={} main={} moved={moved}",
         made.pages.len(),
         made.parts.len(),
         made.chunks.len(),
         made.main.len()
-    );
-    if made.chunks.is_empty() {
-        return Ok(said);
-    }
-    let files = made.files();
-    std::fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
-    // Another build's chunks, which no page of this one names.
-    let stale = |name: &str| {
-        name.strip_prefix("chunk-").and_then(|rest| rest.strip_suffix(".wasm")).is_some_and(
-            |hash| hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        ) && !files.iter().any(|(file, _)| file == name)
-    };
-    if let Ok(entries) = std::fs::read_dir(out) {
-        for entry in entries.flatten() {
-            if entry.file_name().to_str().is_some_and(stale) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-    for (name, bytes) in &files {
-        let path = out.join(name);
-        std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
-    Ok(said)
+    ))
 }
 
 #[unsafe(no_mangle)]

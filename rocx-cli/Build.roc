@@ -43,12 +43,12 @@ Build := [].{
 	browser_program_name : Str
 	browser_program_name = "paged.roc"
 
-	## What a split left in `dir` goes (another build's chunks and manifest): the wasm built next is
-	## one file, and the server must not name chunks for it.
+	## What a release's build left in `dir` goes (its chunks, its manifest and its engine): the wasm built
+	## next is one file over an engine of another name, and the server must not name those for it.
 	unsplit! : Str => {}
 	unsplit! = |dir| {
 		for name in Fs.entries!(dir) {
-			if name == "pages.txt" or (name.starts_with("chunk-") and name.ends_with(".wasm")) {
+			if name == "pages.txt" or ((name.starts_with("chunk-") or name.starts_with("engine-")) and name.ends_with(".wasm")) {
 				Fs.delete!(Fs.join([dir, name]))
 			}
 		}
