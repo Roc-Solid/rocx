@@ -417,13 +417,13 @@ impl View<'_> {
                         height: known.height.unwrap_or(*height),
                     },
                     Content::Text { version, .. } => {
-                        let width = match known.width {
-                            Some(w) => Width::AtMost(w),
-                            None => match available.width {
-                                AvailableSpace::Definite(w) => Width::AtMost(w),
-                                AvailableSpace::MinContent => Width::MinContent,
-                                AvailableSpace::MaxContent => Width::MaxContent,
-                            },
+                        // The room inside its padding and border. A width the parent gave it is in
+                        // `available` too, less those; `known` has it with them, where a text can
+                        // take fewer lines than it is drawn on.
+                        let width = match available.width {
+                            AvailableSpace::Definite(w) => Width::AtMost(w),
+                            AvailableSpace::MinContent => Width::MinContent,
+                            AvailableSpace::MaxContent => Width::MaxContent,
                         };
                         let width = match width {
                             Width::AtMost(w) => Width::AtMost((w.max(0.0) * 4.0).round() / 4.0),
@@ -1381,5 +1381,41 @@ mod tests {
             frames(&tree, &[2, 3, 4]),
             vec![[0.0, 0.0, 180.0, 260.0], [64.0, 104.0, 52.0, 52.0], [0.0, 260.0, 180.0, 260.0]]
         );
+    }
+
+    /// A table's cell whose text takes two lines makes its row that high: a text that would fit on one
+    /// line in the cell's whole width, but not in what its padding leaves of it, too.
+    #[test]
+    fn a_table_row_is_as_high_as_its_highest_cell() {
+        let mut tree = Tree::default();
+        let table = style(&computed("display: table; width: 100%;"), Role::Element, None);
+        let group = style(&computed("display: table-header-group;"), Role::Element, None);
+        let row = style(&computed("display: table-row;"), Role::Element, None);
+        let cell = style(
+            &computed("display: table-cell; padding: 6px 8px; border-bottom: 1px solid red;"),
+            Role::Element,
+            None,
+        );
+        let text = |chars: Vec<usize>| Content::Text {
+            version: 1,
+            chars,
+            font_size: 14.0,
+            line_height: 20.0,
+            nowrap: false,
+        };
+        let (none, short, long) = (Content::None, text(vec![5]), text(vec![7, 1, 6]));
+        let wants: Vec<(u64, Want)> = vec![
+            (1, Want { style: &table, children: &[2], content: &none, same: false }),
+            (2, Want { style: &group, children: &[3], content: &none, same: false }),
+            (3, Want { style: &row, children: &[4, 5, 6], content: &none, same: false }),
+            (4, Want { style: &cell, children: &[], content: &short, same: false }),
+            (5, Want { style: &cell, children: &[], content: &long, same: false }),
+            (6, Want { style: &cell, children: &[], content: &short, same: false }),
+        ];
+        tree.sync(1, wants.into_iter());
+        tree.compute(1, 352.0, 800.0, &mut Rough);
+        let f = frames(&tree, &[3, 4, 5, 6]);
+        assert_eq!(f[0][3], 53.0, "two lines of 20, the padding and the border: {f:?}");
+        assert!(f[1..].iter().all(|cell| cell[3] == 53.0), "every cell as high: {f:?}");
     }
 }

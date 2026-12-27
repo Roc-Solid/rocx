@@ -567,10 +567,13 @@ and what is parked, with why.
   app's Connect menu runs off the screen's edge: the browser at the same width keeps it on screen)
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
+- **A phone's table gives every column the same width** (native/core's layout.rs: a row is a flex row,
+  its cells alike), where a browser sizes them by what they hold: a heading that has room in a browser
+  can wrap on a phone (Rack's score sheet, in Polish), and `vertical-align` isn't read there.
 - **A fix in the phone's shell alone reaches no installed Android app** (D-268, D-275; seen 2026-12-27): the
   host's id is made from the platform, `hosted.rs`, `Calls.kt` and the app's own `android/`, not from the
-  rest of `native/android`, so the installed app sees the same host with a new module and offers a restart,
-  which brings the module and not the shell. It offers the new download only when something of the app's
+  rest of `native/android` or from `native/core` (a layout's fix, say), so the installed app sees the same
+  host with a new module and offers a restart, which brings the module and not the shell. It offers the new download only when something of the app's
   `android/` changed too. The shell's files in the id would announce every shell change: say which ones should.
 - **Where an Android app differs from the page in a browser** (seen on one app, 2026-12-27): a bar with
   `position: fixed; bottom: 0` stands on the keyboard and covers the field, where a browser leaves it under

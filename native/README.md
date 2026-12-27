@@ -1141,8 +1141,8 @@ wrapping, grid with `repeat()`, `minmax()`, `auto-fill`, areas, line names and p
 and fixed boxes against their containing blocks, `aspect-ratio`, min/max sizes, `box-sizing`,
 `overflow`), on a tree of the engine's own kept between flushes, so only what changed is laid out
 again. Text is measured by the platform through Taffy's measure function (Android: the text view's
-own `StaticLayout`, over JNI, at a width, at its widest or narrowest; cached by the text's version
-and width; the Mac runner: a rough monospace measure). Where Taffy and CSS part, the engine's tree
+own `StaticLayout`, over JNI, at a width, its padding and border left out, at its widest or narrowest;
+cached by the text's version and width; the Mac runner: a rough monospace measure). Where Taffy and CSS part, the engine's tree
 follows CSS: a flex or grid box's `aspect-ratio` for a width given from outside, a flex box's
 fit-content width (no wider than its room unless its narrowest is), `order` (the items sorted), a
 replaced element's percentage size adding nothing to its container's intrinsic size. The screen's
