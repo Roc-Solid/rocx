@@ -125,7 +125,8 @@ view! = |_|
 				dropped first, since browsers ignore them (<code>{"java\\tscript:"}</code> runs). In a picture's URL
 				(<code>{"<img src>"}</code>, <code>{"<link href>"}</code>, <code>{"<source src>"}</code>,
 				<code>{"<video poster>"}</code>), <code>data:image/…</code> passes too, SVG included: a picture runs
-				no script.
+				no script. So does a <code>blob:</code> URL there, except in a <code>{"<link>"}</code>: a file just
+				picked, shown before it is sent.
 			</p>
 			<p>
 				The check runs in the platform's <code>Html</code> module, in Roc, whenever a value becomes an

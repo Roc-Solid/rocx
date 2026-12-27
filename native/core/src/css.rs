@@ -61,7 +61,8 @@ a:link { color: #0000ee; text-decoration: underline; }
 mark { background-color: yellow; color: black; }
 hr { color: gray; border-style: inset; border-width: 1px; margin: 0.5em auto; overflow: hidden; }
 button, input, select, textarea { font-size: 13.333px; font-family: sans-serif; margin: 0; color: #000; letter-spacing: normal; text-transform: none; text-indent: 0; text-align: start; }
-button, select { display: inline-block; padding: 1px 6px; border: 2px outset #767676; border-radius: 3px; background-color: #efefef; text-align: center; }
+button, select { display: inline-block; padding: 1px 6px; border: 2px outset #767676; border-radius: 3px; background-color: #efefef; }
+button { text-align: center; }
 input, textarea { display: inline-block; padding: 1px 2px; border: 2px inset #767676; background-color: #fff; }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px; padding: 0; border: none; background: none; }
 input[type=hidden] { display: none !important; }

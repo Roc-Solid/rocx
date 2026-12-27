@@ -7,7 +7,9 @@ import android.os.Process
 import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.method.NumberKeyListener
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -513,7 +515,28 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 else -> 0
             }
         }
-        if (view.inputType != wanted) view.inputType = wanted
+        if (view.inputType != wanted) {
+            val decimal = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            if (wanted and decimal == decimal) view.keyListener = Decimals(wanted) else view.inputType = wanted
+        }
+    }
+
+    /**
+     * What a field of decimals takes: digits, a sign, and one decimal point, typed as the keyboard has
+     * it. Many keyboards have a comma there in a language that writes one (`1,5`), which Android's own
+     * listener drops without a word; the field's value has a point either way, as a browser's
+     * `<input type="number">` gives it.
+     */
+    private class Decimals(private val type: Int) : NumberKeyListener() {
+        override fun getInputType(): Int = type
+        override fun getAcceptedChars(): CharArray = "0123456789.,-".toCharArray()
+        override fun filter(source: CharSequence, start: Int, end: Int, dest: Spanned, dstart: Int, dend: Int): CharSequence? {
+            val kept = super.filter(source, start, end, dest, dstart, dend)
+            val typed = (kept ?: source.subSequence(start, end)).toString()
+            if (',' !in typed) return kept
+            val pointed = dest.withIndex().any { (at, each) -> each == '.' && (at < dstart || at >= dend) }
+            return typed.replace(",", if (pointed) "" else ".")
+        }
     }
 
     /** A field's attribute (D-139): its length, read-only, the keyboard's Enter key, autofill, its

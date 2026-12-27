@@ -1568,13 +1568,16 @@ image_attributes = [{ element: "img", attribute: "src" }, { element: "link", att
 ## runs no script: the browser shows an SVG in an `<img>` or as an icon as a picture, its scripts
 ## off. But an SVG the browser opens as a document runs its scripts, so a `data:` URL anywhere else
 ## is refused as before: an `<iframe>`'s or `<embed>`'s `src`, an `<a href>` someone opens, a form's
-## `action`. The tag and the attribute are compared without case, as the browser reads them.
+## `action`. A picture's own URL (an `<img>`'s, a `<source>`'s, a poster) may be a `blob:` one: a file just
+## picked (`Html.File`'s `url`), shown before it is sent. A `<link>`'s may not, for it could be a
+## stylesheet. The tag and the attribute are compared without case, as the browser reads them.
 safe_value : Str, Str, Str -> Str
 safe_value = |tag, name, value| {
 	if !url_attributes.any(|each| name.caseless_ascii_equals(each)) or safe_url(value) {
 		value
-	} else if image_attributes.any(|image| tag.caseless_ascii_equals(image.element) and name.caseless_ascii_equals(image.attribute)) and compact(value).starts_with("data:image/") {
-		value
+	} else if image_attributes.any(|image| tag.caseless_ascii_equals(image.element) and name.caseless_ascii_equals(image.attribute)) {
+		url = compact(value)
+		if (url.starts_with("data:image/") or (url.starts_with("blob:") and !tag.caseless_ascii_equals("link"))) value else "about:invalid#rocx-unsafe-url"
 	} else {
 		"about:invalid#rocx-unsafe-url"
 	}
@@ -1647,6 +1650,11 @@ png = "data:image/png;base64,iVBORw0KGgo="
 expect [("img", "src"), ("link", "href"), ("source", "src"), ("video", "poster")].all(|(tag, name)| safe_value(tag, name, svg) == svg and safe_value(tag, name, png) == png)
 expect [("a", "href"), ("iframe", "src"), ("embed", "src"), ("area", "href"), ("form", "action"), ("button", "formaction"), ("blockquote", "cite"), ("img", "href"), ("link", "src"), ("audio", "poster")].all(|(tag, name)| safe_value(tag, name, svg) == unsafe and safe_value(tag, name, png) == unsafe)
 expect safe_value("img", "srcset", "data:text/html,x 1x") == "data:text/html,x 1x"
+# A picked file's, where it is shown as a picture and nowhere else.
+picked = "blob:https://example.com/9b2f"
+
+expect [("img", "src"), ("source", "src"), ("video", "poster")].all(|(tag, name)| safe_value(tag, name, picked) == picked)
+expect [("link", "href"), ("a", "href"), ("iframe", "src"), ("embed", "src"), ("form", "action")].all(|(tag, name)| safe_value(tag, name, picked) == unsafe)
 # Case and what the browser drops from a URL change nothing.
 expect safe_value("img", "src", "DATA:image/svg+xml,x") == "DATA:image/svg+xml,x" and safe_value("IMG", "SRC", " Data:Image/PNG;base64,x") == " Data:Image/PNG;base64,x"
 expect safe_value("link", "href", "data:\nimage/svg+xml,x") == "data:\nimage/svg+xml,x" and safe_value("source", "src", "da\tta:image/webp,x") == "da\tta:image/webp,x"

@@ -8,7 +8,7 @@
 //!   a button, a field) inside a label or a summary is its own.
 //! - **Picked files** (`picked`): what the system's picker gave a file input, copied into the app's
 //!   cache by the phone, each as `Html.File`s are in a browser (`{ name, type, size, url }`, its
-//!   `url` a `file://` one the phone reads, where the browser's is a `blob:`); sent with a form with
+//!   `url` a `blob:file://…` one the phone reads); sent with a form with
 //!   files (`multipart/form-data`) and with an action whose arg names one (D-054).
 //! - **A field's value** as a form sends it: what was typed or tapped, else its markup's (a
 //!   `<select>`'s chosen `<option>`, a `<textarea>`'s text).
@@ -463,10 +463,10 @@ mod tests {
         );
         assert_eq!(
             given,
-            r#"[{"name":"a b.png","type":"image/png","size":12,"url":"file:///data/cache/rocx-picked/1/a%20b.png"}]"#
+            r#"[{"name":"a b.png","type":"image/png","size":12,"url":"blob:file:///data/cache/rocx-picked/1/a%20b.png"}]"#
         );
         assert_eq!(
-            file_of("file:///data/cache/rocx-picked/1/a%20b.png").map(|file| file.size),
+            file_of("blob:file:///data/cache/rocx-picked/1/a%20b.png").map(|file| file.size),
             Some(12)
         );
         assert_eq!(files_of(7).len(), 1);

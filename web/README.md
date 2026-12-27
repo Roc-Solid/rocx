@@ -242,7 +242,7 @@ and as the engine builds and patches it (`Dom::attributes`): a computed class's 
 Data can't write code into a page. Text and attribute values are escaped wherever markup is written
 as HTML (the engine's server mode, `Html.to_str`), and engine.js sets them as text. A URL attribute
 (`href`, `src`, `action`…) whose scheme isn't `http`, `https`, `mailto` or `tel` becomes
-`about:invalid#rocx-unsafe-url` (an image's `data:image/…` is allowed; `safe_value`). A style's
+`about:invalid#rocx-unsafe-url` (an image's `data:image/…` is allowed, and a picked file's `blob:`; `safe_value`). A style's
 value goes through `safe_css`, which drops anything that could end the declaration and any CSS
 function except those that compute a value (`rgb(…)`, `calc(…)`, `var(…)`; never `url(…)`). `Html`
 never writes a `value` into an `<input type="password">`, whatever a component gives it. Names are

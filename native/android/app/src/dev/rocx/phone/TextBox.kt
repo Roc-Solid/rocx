@@ -40,7 +40,7 @@ open class TextBox(context: Context, private val density: Float) : View(context)
     /** Each property the host set (`text`, `runs`, `style.fontSize`…). */
     val props = HashMap<String, String>()
     private var spanned: CharSequence? = null
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    protected val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private var laid: StaticLayout? = null
     private var laidWidth = -1
     private var pressedLink = -1L

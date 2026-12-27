@@ -577,6 +577,9 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   redirect followed in place; a form the engine sent is emptied once it succeeds (D-122), and a
   plain form's failure is shown around it (D-121). A checkbox or radio is sent as it was tapped. The
   keyboard's Enter in a form's field submits it.
+- **Languages**: every request says `accept-language`, the phone's own languages (Android's for the
+  app, where it has one), so a server that reads it (packages/intl's `Locale.wanted`) answers in them as it
+  does a browser's.
 - **Sessions**: a cookie jar (`cookies.rs`, RFC 6265's storage model: domain, path, `Expires` and
   `Max-Age`, deletion, `Secure` as browsers have it, sent over `http://localhost` too, the `__Secure-`
   and `__Host-` prefixes), sent with every request (reads, submissions, documents, stylesheets) and
@@ -764,7 +767,7 @@ custom elements is the app's own Kotlin, its "phone halves".
   size and ratio before the file is in. The view decodes the file off the main thread at about the
   size it is drawn (an LRU of bitmaps), turns it upright, and draws it as `object-fit` and
   `object-position` say, clipped to its corners (round avatars). A failure draws nothing, a broken
-  image without its icon. `file://` URLs (a picked file, below) are read as they are. An `.svg` is
+  image without its icon. `blob:file://…` URLs (a picked file, below) are read as they are. An `.svg` is
   drawn by the host instead, as an `svg` view (D-162, below). Not yet: `background-image: url()`, `loading="lazy"` (every image
   loads at once), and `enhanced:src`'s `srcset` (the server writes it into the page's HTML, which a
   phone doesn't read: its `src` is shown).
@@ -780,14 +783,14 @@ custom elements is the app's own Kotlin, its "phone halves".
   children aren't shown), a `<label>` passes the tap to its control (a checkbox or radio toggled, a
   field focused, a file input's picker), interactive content inside them (a link, a button) its own.
 - **Fields**: text, email, url, search, tel, number and password are EditTexts with their keyboards
-  (`inputmode` too), `placeholder`, `maxlength`, `readonly`, `disabled`, `autofocus`,
+  (`inputmode` too; a field of decimals takes the comma many keyboards have for its point), `placeholder`, `maxlength`, `readonly`, `disabled`, `autofocus`,
   `enterkeyhint`, autofill hints from `autocomplete` (`off`: a keyboard without suggestions, as Chrome's),
   `autocapitalize`; a value the app sets keeps the cursor where it was, and writes only what differs, so a
   letter typed meanwhile isn't lost; `input` as typed, `change` when the focus leaves it changed, `focus` and `blur` (`:focus` in
-  CSS); the focused field is scrolled above the keyboard. A `<textarea>` is its `rows` tall unless CSS
+  CSS); the focused field is scrolled above the keyboard, clear of a bar fixed to the screen's top or bottom. A `<textarea>` is its `rows` tall unless CSS
   says. `date`, `time`, `datetime-local` and `month` open the system's date and time pickers, write
   HTML's formats (`2026-11-28T17:45`) and show the phone's locale's. A `<select>` shows its chosen
-  option's label as its CSS draws it, and a tap opens the phone's list of its options (`<optgroup>`
+  option's label as its CSS draws it, with an arrow at its end, and a tap opens the phone's list of its options (`<optgroup>`
   headings, disabled options shown but not chosen); a choice is its `input` then `change`.
   Checkboxes and radios are the platform's views, drawn as a browser draws them (D-141's
   `ControlDrawable`: as big as their box, a light or dark face, `accent-color` once checked;
@@ -804,7 +807,9 @@ custom elements is the app's own Kotlin, its "phone halves".
   videos (Android 13's `ACTION_PICK_IMAGES`, no permission asked), else its documents
   (`ACTION_OPEN_DOCUMENT`), filtered by `accept`, several with `multiple`. Each file picked is copied
   into the app's cache and given to the page as a browser gives it (`input` and `change`,
-  `Html.File`s whose `url` is a `file://` one), or `cancel`. The photo picker names a file by its id
+  `Html.File`s whose `url` is a `blob:file://…` one, which an `<img>` shows), or `cancel`. An input of images with `capture` opens the
+  camera app instead, as Chrome does on Android: no permission is asked, and the photo is taken off the
+  phone's gallery once the page has its copy. The iOS shell has no file inputs yet. The photo picker names a file by its id
   (`22.mp4`), where a browser has its own name.
 - **Screen readers** (D-161): an element's `aria-label` names its view for TalkBack
   (`contentDescription`) and VoiceOver (`accessibilityLabel`), on what a person reaches: a view
@@ -1044,7 +1049,7 @@ Android's are Kotlin's, `Calls.kt`; iOS's shell has `clipboard.write` alone so f
 the page functions apps commonly register, done by rocx-native on the engine's document with the
 arguments they take in a browser (`calls.rs`, D-138): `focus { selector }`, `click { selector }`,
 `reveal { selector }`, `go { url }`, `replace_query { drop }`, and rocx's own `rocx:focus`
-(`Browser.focus!`). Kotlin's: `clipboard.write` (`{ text }` on the clipboard, D-139), `audio.play`
+(`Browser.focus!`; what takes the focus off the screen is scrolled to its middle). Kotlin's: `clipboard.write` (`{ text }` on the clipboard, D-139), `audio.play`
 (packages/device's `Audio.play!`: a MediaPlayer, the sound fetched from the app's server when its
 URL is a path) and `vibrate.pattern` (packages/device's `Vibrate.pattern!`: Android's `Vibrator`,
 the pattern as a waveform; the manifest asks for `VIBRATE`). A name with no handler is logged ("the

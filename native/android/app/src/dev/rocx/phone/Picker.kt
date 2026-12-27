@@ -1,6 +1,8 @@
 package dev.rocx.phone
 
 import android.app.Activity
+import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -24,19 +26,67 @@ import java.util.concurrent.Executors
  * with files, an action's `fileOf`, an `<img src>` of it, an element's phone half), and the input
  * is told: `files` with `[{"name","type","size","path"}]`, or `cancel` when nothing was picked.
  *
+ * An input that says `capture` and takes images opens the camera instead, as Chrome's does on Android
+ * ([camera]).
+ *
  * An app's half opens the same picker with [pick], for a file input that isn't the page's own (a web
  * view's).
  */
 object Picker {
     private const val REQUEST = 0x7f0c
-    private var waiting: ((List<Uri>) -> Unit)? = null
+    /** What is told how the one open ended: whether it was done, not left, and its answer. */
+    private var waiting: ((Boolean, Intent?) -> Unit)? = null
     private var count = 0
     private val copier = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     /** The page's file input `view`: the files picked are copied, and it is told of them. */
     fun open(activity: Activity, view: Long, accept: String, multiple: Boolean): Boolean =
-        pick(activity, accept, multiple) { uris -> if (uris.isEmpty()) Rocx.event(view, "cancel", "") else copy(activity, view, uris) }
+        (captures(view, accept) && camera(activity, view)) ||
+            pick(activity, accept, multiple) { uris -> if (uris.isEmpty()) Rocx.event(view, "cancel", "") else copy(activity, view, uris) }
+
+    /** Whether the input asks for a photo to be taken: it has `capture`, and takes images. */
+    private fun captures(view: Long, accept: String): Boolean =
+        accept.split(',').any { it.trim().lowercase().startsWith("image/") } && Rocx.ask("attr", "$view\ncapture").startsWith("=")
+
+    /**
+     * The phone's camera app, for one photo, and whether it opened (a phone with none has the picker).
+     * It needs no permission: the camera app takes the photo, and writes it where it is told, a row of
+     * the phone's pictures that the app owns. The row is there only until the photo is copied, or the
+     * camera left without one, so nothing stays in the person's gallery.
+     */
+    private fun camera(activity: Activity, view: Long): Boolean {
+        val resolver = activity.contentResolver
+        val photo = try {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "photo-${System.currentTimeMillis()}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            })
+        } catch (failure: Exception) {
+            Rocx.say(Log.ERROR, "files: no place for a photo: ${failure.message}")
+            null
+        } ?: return false
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(MediaStore.EXTRA_OUTPUT, photo)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val opened = start(activity, intent) { taken, _ ->
+            if (taken) copy(activity, view, listOf(photo), once = true) else {
+                forget(resolver, photo)
+                Rocx.event(view, "cancel", "")
+            }
+        }
+        if (!opened) forget(resolver, photo)
+        return opened
+    }
+
+    /** A photo's row taken off the phone's pictures, its file with it. */
+    private fun forget(resolver: ContentResolver, photo: Uri) {
+        try {
+            resolver.delete(photo, null, null)
+        } catch (failure: Exception) {
+            Rocx.say(Log.WARN, "files: the camera's photo is still in the gallery: ${failure.message}")
+        }
+    }
 
     /**
      * The picker for `accept` (a file input's, its types and extensions with commas between), and
@@ -65,32 +115,38 @@ object Picker {
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
             }
         }
-        return try {
+        return start(activity, intent) { done, data ->
+            val uris = ArrayList<Uri>()
+            data?.clipData?.let { clip -> for (at in 0 until clip.itemCount) uris.add(clip.getItemAt(at).uri) }
+            if (uris.isEmpty()) data?.data?.let { uris.add(it) }
+            picked(if (done) uris else emptyList())
+        }
+    }
+
+    /** Opens `intent` for its answer, and whether it opened. */
+    private fun start(activity: Activity, intent: Intent, ended: (Boolean, Intent?) -> Unit): Boolean =
+        try {
             activity.startActivityForResult(intent, REQUEST)
             // One opened over another: the first has its answer, that nothing was picked.
-            waiting?.invoke(emptyList())
-            waiting = picked
+            waiting?.invoke(false, null)
+            waiting = ended
             true
         } catch (failure: Exception) {
             Rocx.say(Log.ERROR, "files: the picker didn't open: ${failure.message}")
             false
         }
-    }
 
     /** The activity's result, given to what opened the picker. Whether it was the picker's. */
     fun result(request: Int, code: Int, data: Intent?): Boolean {
         if (request != REQUEST) return false
-        val picked = waiting
+        val ended = waiting
         waiting = null
-        val uris = ArrayList<Uri>()
-        data?.clipData?.let { clip -> for (at in 0 until clip.itemCount) uris.add(clip.getItemAt(at).uri) }
-        if (uris.isEmpty()) data?.data?.let { uris.add(it) }
-        picked?.invoke(if (code == Activity.RESULT_OK) uris else emptyList())
+        ended?.invoke(code == Activity.RESULT_OK, data)
         return true
     }
 
-    /** The files at `uris` copied into the app's cache, then the input `view` told. */
-    private fun copy(activity: Activity, view: Long, uris: List<Uri>) {
+    /** The files at `uris` copied into the app's cache, then the input `view` told; `once`: the originals are the app's own, and go. */
+    private fun copy(activity: Activity, view: Long, uris: List<Uri>, once: Boolean = false) {
         val resolver = activity.contentResolver
         val dir = File(activity.cacheDir, "rocx-picked/${++count}")
         copier.execute {
@@ -113,6 +169,7 @@ object Picker {
                 } catch (failure: Exception) {
                     Rocx.say(Log.ERROR, "files: $uri couldn't be read: ${failure.message}")
                 }
+                if (once) forget(resolver, uri)
             }
             main.post { Rocx.event(view, "files", files.toString()) }
         }

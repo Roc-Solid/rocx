@@ -5,6 +5,8 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.text.format.DateFormat
 import android.view.View
@@ -24,6 +26,12 @@ import java.util.Calendar
 class SelectBox(context: Context, private val density: Float, private val id: Long) : TextBox(context, density) {
     private var options = JSONArray()
     private var value = ""
+    private val chevron = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val arrow = Path()
 
     init {
         isClickable = true
@@ -90,12 +98,24 @@ class SelectBox(context: Context, private val density: Float, private val id: Lo
     override fun onDraw(canvas: Canvas) {
         // A select's label sits in the middle of its box, whatever its height.
         val inner = height - paddingTop - paddingBottom
-        val (_, textHeight) = measureText(0, (width - paddingLeft - paddingRight) / density)
+        val (textWidth, textHeight) = measureText(0, (width - paddingLeft - paddingRight) / density)
         val shift = ((inner - textHeight * density) / 2f).coerceAtLeast(0f)
         canvas.save()
         canvas.translate(0f, shift)
         super.onDraw(canvas)
         canvas.restore()
+        // The arrow a browser draws at its end, where the label leaves room for one.
+        val size = 5 * density
+        val end = width - paddingRight - size - 3 * density
+        if (paddingLeft + textWidth * density + 4 * density > end - size) return
+        val middle = height / 2f
+        arrow.rewind()
+        arrow.moveTo(end - size, middle - size / 2)
+        arrow.lineTo(end, middle + size / 2)
+        arrow.lineTo(end + size, middle - size / 2)
+        chevron.color = paint.color
+        chevron.strokeWidth = 1.75f * density
+        canvas.drawPath(arrow, chevron)
     }
 }
 

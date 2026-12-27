@@ -8,6 +8,8 @@
 //!   another site isn't followed: the answer is the redirect, its `url` where it goes.
 //! - **Cookies** (`cookies.rs`): the jar's `cookie` header goes with every request, and every
 //!   answer's `set-cookie`s are kept, a redirect's too (a sign-in's 303 sets the session).
+//! - **Languages**: every request says `accept-language`, the system's (`Platform::languages`), so a
+//!   server answers in the phone's as it does in a browser's.
 //! - **Connections are kept alive**: one whose answer was read whole goes back to a small pool for its
 //!   host, and the next request to it takes it; one the server closed meanwhile is found on the first
 //!   read and the request sent again on a new one.
@@ -41,6 +43,36 @@ const ANSWER: Duration = Duration::from_secs(30);
 const IDLE: Duration = Duration::from_secs(20);
 const POOLED: usize = 6;
 
+/// What requests say as `accept-language`. The shells are asked on the main thread, where `send` and
+/// `stream` are called, and the requests' threads read it here.
+static LANGUAGES: Mutex<String> = Mutex::new(String::new());
+
+/// The system's languages, asked for again: they may have been changed since the last request.
+fn ask_languages() {
+    let tags = crate::PLATFORM.get().map(|platform| platform.languages()).unwrap_or_default();
+    *LANGUAGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = accept_language(&tags);
+}
+
+/// Languages, most wanted first, as `accept-language` writes them: `pl-PL,en-US;q=0.9`. Past the ninth
+/// they'd all be `q=0.1`, so no more are said.
+fn accept_language(tags: &[String]) -> String {
+    let each = tags.iter().take(9).enumerate().map(|(at, tag)| match at {
+        0 => tag.clone(),
+        _ => format!("{tag};q=0.{}", 10 - at),
+    });
+    each.collect::<Vec<_>>().join(",")
+}
+
+/// `accept-language` with a request's headers, unless it says one itself or the phone has none.
+fn say_languages(headers: &mut Vec<(String, String)>) {
+    let languages = LANGUAGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    if !languages.is_empty()
+        && !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("accept-language"))
+    {
+        headers.push(("accept-language".into(), languages));
+    }
+}
+
 /// Sends a request on a thread of its own; its answer or why there is none comes back as
 /// `Message::Answer(id, …)`. `retry`: a refused connection is tried again for a while (`connect`).
 pub fn send(
@@ -52,6 +84,7 @@ pub fn send(
     retry: bool,
 ) {
     let made = crate::generation();
+    ask_languages();
     // An app built with no server (D-160): nothing to ask, so no thread and no network.
     if url.starts_with(crate::nav::NO_SERVER) {
         crate::post(crate::Message::Answer(
@@ -144,6 +177,7 @@ pub fn fetch_bytes(
         if let Some(cookie) = crate::cookies::for_request(&url, now_ms()) {
             sent.push(("cookie".into(), cookie));
         }
+        say_languages(&mut sent);
         if !sent.iter().any(|(name, _)| name.eq_ignore_ascii_case("accept-encoding")) {
             sent.push(("accept-encoding".into(), "gzip".into()));
         }
@@ -701,6 +735,7 @@ impl Stopper {
 /// cookies sent) on a thread of its own, posting what it hears (`Message::Heard(id, …)`) until it
 /// ends or is stopped (`Stopper::stop`; nothing is posted after that).
 pub fn stream(id: u64, url: String, headers: Vec<(String, String)>, stopper: Stopper) {
+    ask_languages();
     let made = crate::generation();
     // An app built with no server (D-160): closed at once, as a stream that can't connect is.
     if url.starts_with(crate::nav::NO_SERVER) {
@@ -735,6 +770,7 @@ fn read_stream(
         if let Some(cookie) = crate::cookies::for_request(&url, now_ms()) {
             sent.push(("cookie".into(), cookie));
         }
+        say_languages(&mut sent);
         let request = request_text("GET", &place.authority, &place.path, &sent, "", false);
         let socket = connect(&place.address, true)?;
         // Held before TLS's handshake, so a stop ends that too.
@@ -870,6 +906,17 @@ impl Events {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn the_languages_are_said_most_wanted_first() {
+        let said = |tags: &[&str]| {
+            accept_language(&tags.iter().map(|tag| tag.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(said(&[]), "");
+        assert_eq!(said(&["pl-PL"]), "pl-PL");
+        assert_eq!(said(&["pl-PL", "en-US", "de"]), "pl-PL,en-US;q=0.9,de;q=0.8");
+        assert!(said(&["pl"; 12]).ends_with(",pl;q=0.2"));
+    }
 
     /// A server on a port of its own that answers each connection's requests as `answer` says,
     /// noting each request's head.

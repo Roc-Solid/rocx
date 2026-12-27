@@ -1486,8 +1486,12 @@ impl<'a> Projection<'a> {
     }
 
     /// A URL the page names (`src`, `poster`), as the phone asks for it: the page's server's for a
-    /// path or a relative one, a picked file's (`file://`) or another site's as it is.
+    /// path or a relative one, a picked file's (`blob:file://…`, without its `blob:`) or another site's as it is.
     fn resolve(&self, url: &str) -> String {
+        let url = match url.strip_prefix("blob:") {
+            Some(file) if file.starts_with("file://") => file,
+            _ => url,
+        };
         if url.starts_with("file://") || url.starts_with("http://") || url.starts_with("https://") {
             return url.to_string();
         }

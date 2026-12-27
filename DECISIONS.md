@@ -19528,3 +19528,31 @@ which is small and in memory. A copy of a photo (`enhanced:src`).
 another and a weak one, a copy's part, `--dev`. server/test/server.test.mjs, over HTTP: `--static` with and without
 `--dev`, a `HEAD`, a 416; an object's `If-Range`. By hand, AVFoundation playing a film from an app's `static/`, which it
 refused before.
+
+## D-286 An `<img>` may show a file the page itself was given (`blob:`)
+
+**Status.** Current (2026-12-28).
+
+**Context.** A file picked in an `<input type="file">` reaches a page as an `Html.File` whose `url` is a `blob:` one,
+made to be shown before anything is sent. `Html.safe_value` refused it in `src`: its list of schemes was made for what a
+server renders, where no `blob:` exists. So a preview was blank, in a browser and on a phone, and nothing said why. A
+phone's `url` was a `file://` one, which no list should let markup name.
+
+**Options.**
+
+1. Leave it, and show a preview through the page's own JavaScript.
+2. Allow `blob:` wherever a URL goes.
+3. Allow it where an image is shown, and nowhere else.
+
+**Decision.** 3. A picture runs nothing, a film neither, and a `blob:` URL names only what its own page has made. A link or a frame to one
+opens a document in the page's origin, scripts and all, so `href`, an `<iframe>`'s `src` and a `<link>`'s image
+attributes still refuse it.
+
+- **On a phone** a picked file's `url` is `blob:file://…`, so one rule holds on every target. The phone's shell takes
+  the `blob:` off when it reads the file.
+
+**Reversible.** Yes.
+
+**Tested.** `Html.roc`'s expects: allowed in an image, refused in a link, a frame and a `<link>`. rocx-native's and
+rocx-engine's cargo tests: the picked file's `url`. examples/plate's browser tests, in both engines: a picked photo is drawn.
+By hand on Android's emulator: a photo from the camera is shown.

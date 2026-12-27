@@ -394,7 +394,7 @@ impl View<'_> {
         let (view, content) = (node.view, node.content.clone());
         let measured = &mut node.measured;
         let style = &node.style;
-        taffy::compute_leaf_layout(
+        let mut output = taffy::compute_leaf_layout(
             inputs,
             style,
             |handle: CalcHandle, basis| values::calc_value(handle.to_bits(), basis),
@@ -453,7 +453,13 @@ impl View<'_> {
                     }
                 }
             },
-        )
+        );
+        // What a replaced element shows is drawn to its box, however big it is itself: nothing of it
+        // is left over to scroll to.
+        if matches!(content, Content::Fixed { .. } | Content::Field { .. }) {
+            output.scrollable_overflow_rect = taffy::ScrollableOverflow::ZERO;
+        }
+        output
     }
 }
 
@@ -1319,6 +1325,22 @@ mod tests {
                 [18.0, 0.0, 70.0, 40.0]
             ]
         );
+    }
+
+    #[test]
+    fn a_picture_drawn_smaller_than_it_is_makes_nothing_longer() {
+        let mut tree = Tree::default();
+        let page = style(&computed("display: block; width: 300px;"), Role::Element, None);
+        let picture =
+            style(&computed("display: block; width: 100%; height: 200px;"), Role::Element, None);
+        let (none, photo) = (Content::None, Content::Fixed { width: 1176.0, height: 1568.0 });
+        let wants = vec![
+            (1, Want { style: &page, children: &[2], content: &none, same: false }),
+            (2, Want { style: &picture, children: &[], content: &photo, same: false }),
+        ];
+        tree.sync(1, wants.into_iter());
+        tree.compute(1, 412.0, 800.0, &mut Rough);
+        assert_eq!(tree.frame(1), Some(([0.0, 0.0, 300.0, 200.0], [300.0, 200.0])));
     }
 
     #[test]

@@ -164,6 +164,9 @@ object Rocx {
         if (view is android.widget.EditText) {
             val keyboard = view.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             keyboard.showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } else {
+            // Once it is laid out: what a handler's writes show has its place only then.
+            view.post { Focus.show(screen as? android.widget.ScrollView, view) }
         }
         return true
     }

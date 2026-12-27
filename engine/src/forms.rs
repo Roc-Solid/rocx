@@ -31,10 +31,11 @@ pub struct Picked {
 }
 
 impl Picked {
-    /// Its URL, as a handler is given it (`Html.File`'s `url`).
+    /// Its URL, as a handler is given it (`Html.File`'s `url`): a `blob:` one, as a browser's is, so a
+    /// page may show it as a picture (`Html.safe_value`), of the file's own.
     pub fn url(&self) -> String {
         format!(
-            "file://{}",
+            "blob:file://{}",
             self.path
                 .split('/')
                 .map(|part| part
