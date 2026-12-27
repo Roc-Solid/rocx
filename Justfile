@@ -489,12 +489,11 @@ _publish-site folder was message:
 # platform's modules, the pages and their components, the highlighter: site/main.roc imports them
 # all; and every package's, packages/*/main.roc); the web platform in Node and a browser; the site
 # in a browser, served by the native server; the server platform; every package's own tests and its
-# example's, against an app each builds (once the server's host is). One file at a time: the web
-# platform's tests and the site's both build its host. The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
+# example's, against an app each builds (once the server's host is). The browser tests run in Chromium and in Gecko (see web/test/browser.mjs; ROCX_ENGINES runs
 # one); the server platform's Postgres, jobs, cron and actors tests, and packages/testing's and
-# packages/posthog's database tests, DATABASE_URL (`just db`). Last, the Rust crates' own tests: the engine's, the hosts' and the phones' (`test-engine`). In four parts,
-# in this order, each a recipe of its own (CI runs the server's as a job of its own).
-test: test-rocx test-web test-server test-engine
+# packages/posthog's database tests, DATABASE_URL (`just db`). Last, the Rust crates' own tests: the engine's, the hosts' and the phones' (`test-engine`). In five parts,
+# in this order, each a recipe of its own (CI runs each as a job of its own).
+test: test-rocx test-web test-site test-server test-engine
 
 # `just test`'s first part: the transpiler and the routes (test/), the transpiler's corpus and what
 # `rocx generate` writes, as recorded (`just corpus --check`), and every Roc module's expects: rocx's
@@ -508,32 +507,36 @@ test-rocx: server-host
     {{ roc }} test site/main.roc
     for package in packages/*/main.roc; do echo "$package"; {{ roc }} test "$package" || exit 1; done
 
-# `just test`'s second part: the web platform in Node and in both browser engines, and the site in
-# them, served by the native server. One file at a time: both build the web platform's host. First
-# the hosts' shared memory (web/memory, D-091), on this machine. Last the site's stories, each a
-# test (`rocx test site`, D-224), each page opened in Chromium too (`story_browser`, D-258).
-test-web: server-host
+# `just test`'s second part: the hosts' shared memory (web/memory, D-091), on this machine; then the
+# web platform in Node and in both browser engines, one file at a time.
+test-web: server-host web-host
     if command -v cargo >/dev/null; then cargo test -q --manifest-path web/memory/Cargo.toml; else RUSTUP_HOME=$PWD/.tools/rust/rustup CARGO_HOME=$PWD/.tools/rust/cargo .tools/rust/cargo/bin/cargo test -q --manifest-path web/memory/Cargo.toml; fi
-    ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs' 'site/test/*.test.mjs'
+    ROC={{ roc }} node --test --test-concurrency=1 'web/test/*.test.mjs'
+
+# `just test`'s third part: the docs site in both browser engines, served by the native server, and
+# its stories, each a test (`rocx test site`, D-224), each page opened in Chromium too
+# (`story_browser`, D-258). The web platform's host first, so that the test that times a dev rebuild
+# doesn't time cargo.
+test-site: server-host web-host
+    ROC={{ roc }} node --test 'site/test/*.test.mjs'
     {{ rocx }} site prepare
     {{ rocx }} test site {{ story_browser }}
 
-# `just test`'s third part: the server platform; every package's tests (`package_tests`: its own,
+# `just test`'s fourth part: the server platform; every package's tests (`package_tests`: its own,
 # as packages/testing's, posthog's and slack's are, and its example's, against an app each builds, as
 # the guard, flags, push, auth, stripe, ai, video and websocket examples' are; packages/headless's
 # drive Chromium from a Roc program); each package example's `rocx test`: its `expect`s, its tests in
 # Roc (D-218: a test/*.roc) and its stories (D-224, each page opened in Chromium too:
 # `story_browser`, D-258); and `rocx new`'s template's (an app made
 # from templates/app/ for each database: DATABASE_URL for their Postgres), its browser's half too
-# (the web platform's host first: `test-web`'s tests build it, but this part may run alone, as CI
-# runs it).
+# (the web platform's host first: this part may run alone, as CI runs it).
 test-server: server-host web-host
     ROC={{ roc }} node --test 'server/test/*.test.mjs'
     ROC={{ roc }} node --test {{ package_tests }}
     for dir in {{ package_examples }}; do {{ rocx }} test "$dir" {{ story_browser }} || exit 1; done
     ROC={{ roc }} node --test 'templates/test/*.test.mjs'
 
-# `just test`'s fourth part: rocx-engine's own tests (engine/, D-158) with a stand-in for the app's
+# `just test`'s fifth part: rocx-engine's own tests (engine/, D-158) with a stand-in for the app's
 # Roc (`std`), with the server's render beside it (`render`, which a run turns on: the hydration
 # tests'), and as the server renders with it (`server`); the hosts' (server/host and cli/host: a test
 # build leaves out the `main` each defines for Roc, and links with no app), the splitter's (split/,

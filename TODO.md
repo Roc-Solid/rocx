@@ -660,12 +660,6 @@ and what is parked, with why.
 
 ### Tests and CI
 
-- **site/test's "rebuilds fast" times a host build after an edit under `engine/`, `web/host/` or
-  `web/memory/`** (found with D-196): the dev build it times is the first to want the default
-  browser's host, which is stale then, so cargo's seven seconds count as the rebuild (9 s against a
-  limit of 2) and `just test-web` fails once; `just web-host` first, or the test again, passes. The
-  fix: the host built before the clock starts (the suite's `before`, or `test-web` depending on
-  `web-host` as `test-server` does).
 - **`just lint-rust` on CI lints Android's and iOS's crates for Linux only:** the runners have
   neither target (nor the NDK, nor Apple's SDK), so `rocx-android`'s and `rocx-ios`'s own code is
   linted on a Mac with them installed (`just lint-rust` says what it skipped).

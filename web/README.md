@@ -66,7 +66,7 @@ Decision numbers (D-0xx) point into `DECISIONS.md`, which records why things are
 ```sh
 just setup        # the toolchain: the Roc fork, Zig, Rust (with its wasm32 target), Node. Once.
 just web-host     # host/ (the engine for wasm32) -> platform/targets/wasm32/host.wasm and engine.wasm (the tests build them too)
-just test-web     # web/memory's cargo tests, then this platform's tests and the docs site's, in Chromium and Gecko
+just test-web     # web/memory's cargo tests, then this platform's tests, in Chromium and Gecko
 (cd engine && cargo test --features std && cargo test --features server)   # the engine's own
 
 # One suite, or the tests whose name matches:
@@ -2097,7 +2097,7 @@ what isn't a page (an endpoint that counts its calls, a file, an endpoint that r
 
 The docs site's own tests (`site/test/`) run the site on the native server and compare each page
 with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte outside
-its `<NoHydration>`s. `just test-web` runs all three.
+its `<NoHydration>`s. `just test-site` runs them, and `just test-web` this platform's.
 
 ## Not yet
 

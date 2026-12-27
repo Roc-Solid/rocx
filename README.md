@@ -188,7 +188,7 @@ them, what the build makes, and which decisions still hold.
 | `just setup` | The toolchain into `.tools/` (Zig and Rust if need be, the pinned Roc nightly, the Roc fork), then `bin/rocx`. Run it again after a pin moves: it replaces what an earlier pin left |
 | `just dev [port]` | The docs site at http://localhost:8080: its native server answers each page; it is rebuilt, restarted and reloaded on save |
 | `just check` | Checks formatting and that no package is copied into an app by hand (`test/no-copies.test.mjs`), then type-checks the site's two programs (errors at `.rocx` lines; its prepare step refuses `Html.source_text` in its hand-written Roc) and checks every example app and every package's example (`rocx check`: `just examples-check`) |
-| `just test` | Everything, in four parts: `just test-rocx` (the transpiler and its corpus, `just corpus`; routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines; the docs site in both), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (the Rust crates' own tests: rocx-engine's, the server's and the CLI's hosts', the phones') |
+| `just test` | Everything, in five parts: `just test-rocx` (the transpiler and its corpus, `just corpus`; routing, the `rocx` commands, every Roc module's `expect`s), `just test-web` (the hosts' shared memory, `web/memory`; the browser platform in Node and in both browser engines), `just test-site` (the docs site in both, and its stories), `just test-server` (the server platform, the packages' own test suites and examples, packages/headless, and `rocx new`'s template on each database), `just test-engine` (the Rust crates' own tests: rocx-engine's, the server's and the CLI's hosts', the phones') |
 | `just corpus [--record [name…]]` | The transpiler's corpus (`test/transpile/`) and what `rocx generate` writes for two apps (`test/generate/`), checked against what this tree's rocx writes; `--record` records them again, all of them or the cases and apps named, for their diff to be reviewed with the change ([Tests](#tests)) |
 | `just lint-rust` | That every Rust crate is formatted (`just fmt-rust --check`), then clippy on every Rust crate, each with the targets and features it is built with, its tests too, every warning an error, an unsafe block without a `// SAFETY:` comment too ([Tests](#tests)) |
 | `just examples [name…]` | Builds, checks and tests every example app, or the ones named |
@@ -577,7 +577,7 @@ just test
   with the site's browser half rendering it in Node (the same engine, in wasm), byte for byte
   outside its `<NoHydration>`s, both natively and as the files GitHub Pages serves, and every page
   rendered from main and its own chunks alone with the wasm in one file rendering it (the render
-  check, D-226). `just test-web` then runs the site's stories as tests (`rocx test site`, D-224),
+  check, D-226). `just test-site` then runs the site's stories as tests (`rocx test site`, D-224),
   each page opened in Chromium too (`--browser`, D-258).
 - `server/test/server.test.mjs` calls a small app on the server platform over HTTP: crashes and
   memory, streams, pages of components and, with `DATABASE_URL` set (`just db`), Postgres,
@@ -641,9 +641,9 @@ test waits for what it checks, not for time: a page's `wait` polls until its exp
 poll a load cut off is polled again), and a demo that runs every frame is followed frame by frame
 (site.js's `rocx:frame`, and the runtime's `frameWanted`), however long a slow runner's frames take.
 
-**CI** (`.github/workflows/ci.yml`) runs six jobs side by side on every push to master and every
+**CI** (`.github/workflows/ci.yml`) runs eight jobs side by side on every push to master and every
 pull request, on GitHub's Linux runners on arm64, with the fork's compiler prebuilt for them:
-`just check` and `just glue-check`; `just site`; `just test-rocx` and `just test-web` (with Chromium and Firefox);
+`just check` and `just glue-check`; `just site`; `just test-rocx`, `just test-web` and `just test-site` (each with Chromium and Firefox);
 `just test-server` (with a Postgres); `just test-engine`, `just lint-rust` (Android's and iOS's
 crates for this machine only: the runners have neither target) and `just conformance --check`; and
 `just examples`. Each job sets up with `.github/actions/setup`: Rust at the Justfile's `rust_version`, and
