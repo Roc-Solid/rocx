@@ -1132,16 +1132,24 @@ pub fn named_by_content(path: &str) -> bool {
     !name.contains('/') && !lead.is_empty() && !extension.is_empty() && is_hash(hash)
 }
 
-/// A file's content type, from its name's extension.
+/// A file's content type, from its name's extension, in either case (a camera's `IMG_0042.JPG`).
+/// Every file `rocx build` compresses (rocx-cli/Release.roc's `compresses`) has one here.
 pub fn content_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|ext| ext.to_str()) {
+    let extension =
+        path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
+    match extension.as_deref() {
         Some("css") => "text/css; charset=utf-8",
         Some("js" | "mjs") => "text/javascript",
         Some("svg") => "image/svg+xml",
         Some("wasm") => "application/wasm",
         Some("html") => "text/html; charset=utf-8",
         Some("txt") => "text/plain; charset=utf-8",
-        Some("json") => "application/json",
+        Some("json" | "map") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
+        // No charset: an XML file names its own.
+        Some("xml") => "application/xml",
+        Some("csv") => "text/csv; charset=utf-8",
+        Some("pdf") => "application/pdf",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
@@ -1151,6 +1159,14 @@ pub fn content_type(path: &Path) -> &'static str {
         // The dev client, which a phone installs from rocx dev's page (`rocx dev --android --lan`).
         Some("apk") => "application/vnd.android.package-archive",
         Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        // Films, and their subtitles (`<track>`).
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("vtt") => "text/vtt; charset=utf-8",
         // Sound files, for `Audio.play!`.
         Some("wav") => "audio/wav",
         Some("mp3") => "audio/mpeg",
@@ -1915,6 +1931,38 @@ mod tests {
         assert_eq!(get("/photo-00000000000000bb.png"), said("the app's own name", "no-cache"));
         assert_eq!(get("/other-1111111111111111.css"), None, "the app's to answer");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_files_type_is_by_its_extension_in_either_case() {
+        let of = |name: &str| super::content_type(std::path::Path::new(name));
+        assert_eq!(of("report.pdf"), "application/pdf", "opened in the browser, not downloaded");
+        assert_eq!(of("clip.mp4"), "video/mp4");
+        assert_eq!(of("clip.webm"), "video/webm");
+        assert_eq!(
+            of("clip.vtt"),
+            "text/vtt; charset=utf-8",
+            "a <track>'s, refused as another type"
+        );
+        assert_eq!(of("app.webmanifest"), "application/manifest+json");
+        assert_eq!(of("sitemap.xml"), "application/xml");
+        assert_eq!(of("font.woff"), "font/woff");
+        assert_eq!(of("IMG_0042.JPG"), "image/jpeg", "as a camera names it");
+        assert_eq!(of("data.unknown"), "application/octet-stream");
+        assert_eq!(of("LICENSE"), "application/octet-stream");
+    }
+
+    /// `rocx build` compresses these (rocx-cli/Release.roc's `compresses`): each has a type of its own,
+    /// and one that `compression::compressible` says compresses.
+    #[test]
+    fn a_file_the_build_compresses_has_a_type_that_compresses() {
+        for extension in [
+            "wasm", "js", "mjs", "css", "html", "svg", "json", "txt", "xml", "map", "webmanifest",
+            "csv", "ttf", "otf",
+        ] {
+            let given = super::content_type(std::path::Path::new(&format!("a.{extension}")));
+            assert!(crate::compression::compressible(given), ".{extension} is {given}");
+        }
     }
 
     #[test]

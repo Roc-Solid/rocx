@@ -2370,8 +2370,9 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   lists them and `POST /__rocx/test/<n>` runs one (`Test`, below). The server warns as it starts
   with it. `rocx test` passes it, with `--dev`; a deploy never does.
 - **Static files.** `--static` and `--file` serve files for `GET` and `HEAD`, typed by their
-  extension (`text/css; charset=utf-8`, `text/javascript`, `application/wasm`, …), with
-  `cache-control: no-store` under `--dev`. A file directly under `/rocx/` whose name ends in `-`
+  extension in either case (`text/css; charset=utf-8`, `application/pdf`, `video/mp4`, …;
+  `application/octet-stream` for one the server doesn't know), with `cache-control: no-store` under
+  `--dev`. A file directly under `/rocx/` whose name ends in `-`
   and 16 hex digits before its extension is one rocx build named by its content (the app's
   stylesheet, `/rocx/styles-0123456789abcdef.css`, beside `start.js`; a chunk of the wasm,
   `/rocx/chunk-0123456789abcdef.wasm`, D-226; the engine's wasm, `/rocx/engine-0123456789abcdef.wasm`,
