@@ -40,33 +40,36 @@ view! = |_|
 
 		<Heading id="reading">What they say</Heading>
 		<p>
-			The run shown is the first beside the other frameworks on rocx-engine (D-158), the Rust engine the
-			server and the phones run, here inside the page's wasm. Against the run before it, on the browser's
-			old runtime (<code>runtime.js</code>), CPU time went from 1.68× the fastest to 1.46× (React:
-			1.71×) and memory with 1,000 rows from 4.5 MB to 2.8. What the page downloads went the other way:
-			67.7 KB to 181, and with it the first paint and the time until the page is ready to use.
+			The run shown was measured on a Mac mini with an M6, the one before it (2026-12-07) on a MacBook Pro
+			with an M5. Only the entries' places beside each other carry over from one to the other, and those
+			roughly: here most clicks take longer for every entry (vanillajs makes 1,000 rows in 50 ms, 19
+			there), and why isn't known. CPU time is 1.48× the fastest, as good as the 1.46× before.
 		</p>
 		<p>
-			The page is server-rendered HTML (here, files written by <code>rocx build --static</code>), so it
-			paints before its wasm loads. It paints after vanillajs's and Solid's (78 ms, against 43 and 56);
-			it painted first, at 30 ms, on <code>runtime.js</code>, and why it is later now isn't known yet.
-			Since this run a page's <code>{"<head>"}</code> asks for its wasm as the document arrives (D-228),
-			which over a real network makes it ready a fifth sooner and paints a little later; on this
-			benchmark's server, which compresses each file as it sends it, the stylesheet then waits behind
-			the wasm, and the first paint measured beside this run went from 85 ms to 467.
-			Ready to use is the last of them: the page answers a click only once <code>start.js</code> and the
-			wasm have arrived and hydrated it. The benchmark's server compresses each file as it sends it, at
-			brotli's slowest, which costs by the raw byte, and the wasm is 600 KB raw: compressing it takes
-			about 0.7 s on this machine, most of the 853 ms. More than half of that wasm is the engine's core,
-			the same in every app. With it the download is more than Joy's, Leptos's or React's, and many times
-			Solid's, which is JavaScript alone.
+			Between the two runs the engine became a file of its own (D-279), which a browser keeps from one
+			deploy of an app to the next, and an app's own Roc is built for size (D-284). The page loads 174 KB,
+			181 before. Three quarters of that is the engine. It is more than Joy's, Leptos's or React's, and many
+			times Solid's, which is JavaScript alone.
 		</p>
 		<p>
-			Updating existing rows is close to the others: a row's holes rerun only when its data changed
-			(compared with <code>==</code>), selecting one runs the two rows it leaves and comes to
-			(<code>create_selector!</code>, D-083), and a swap moves the two rows that moved. Making rows is
-			further behind: 1,000 rows take 27.8 ms, against vanillajs's 19.1, and 10,000 take 284
-			against 204. A row is a template (D-084): its markup comes once, and each row is a copy with its
+			Over fast 4G the page answers a click after 586 ms, vanillajs's, Solid's, Leptos's and React's after 567
+			to 595, and Joy's after 773 (its page asks for its wasm only once its runtime has come). Most of that wait is the same for all of them. The benchmark's stylesheet imports a second one,
+			and every page waits for both; Roc Solid's wasm arrives beside them, as the page's
+			<code>{"<head>"}</code> asks for it (D-228). A page with less to wait for would show more of the 174
+			KB. With no network between, it is ready in 26 ms, the others in 18 to 28.
+		</p>
+		<p>
+			Until this run, ready to use was timed from the benchmark's own server, which compresses each file
+			as it sends it, at brotli's slowest: that alone was most of the 853 ms this page used to show. The
+			runner still times its first paint there (the last table above).
+		</p>
+		<p>
+			Updating existing rows takes 1.29× the best, Solid 1.05× and React 2.54×. A row's holes rerun only
+			when its data changed (compared with <code>==</code>), and selecting one runs the two rows it leaves
+			and comes to (<code>create_selector!</code>, D-083). Swapping two rows (29 ms, vanillajs 17) and
+			clearing them all (44 against 26) are furthest behind. Making rows takes 1.48× the best: 1,000
+			take 57 ms against 50, 10,000 take 575 against 470, and replacing 1,000 takes 96 against 56. A row is a
+			template (D-084): its markup comes once, and each row is a copy with its
 			parts put in, so Roc builds no markup beyond its holes. But each hole is its own computation, which
 			the engine runs by calling into Roc, noting what it read for the next change; vanillajs writes the
 			text and is done. Memory follows: a computation for the row and each hole, each with what it read.
@@ -94,12 +97,17 @@ view! = |_|
 				→ 262 ms. The download grew from 66.2 to 67.7 KB with the runtime features that landed meanwhile.
 			</li>
 			<li>
-				<strong>1.46×</strong> (React: 1.71×) in the run shown (2026-12-07, at 2629d88), on rocx-engine
+				<strong>1.46×</strong> (React: 1.71×) on 2026-12-07 (at 2629d88), on rocx-engine
 				(D-158), with the row work since (D-197: a row kept makes no box; D-201: a row's parts written apart
 				from its markup). Creating 1,000 rows: 36.1 → 27.8 ms; 10,000: 381 → 284; replacing 1,000: 40.5 →
 				30.9; appending: 42.1 → 33.0; clearing: 15.0 → 12.6; selecting one: 6.2 → 7.8; updating every
 				tenth row: 20.6 → 22.4; run memory: 4.5 → 2.8 MB. The download grew from 67.7 to 181 KB, the first
-				paint from 30 to 78 ms and ready to use from 262 to 853 ms.
+				paint from 30 to 78 ms and ready to use from 262 to 853 ms, most of it the benchmark's server compressing the wasm.
+			</li>
+			<li>
+				<strong>1.48×</strong> (React: 2.12×) in the run shown (2026-12-27, at c350714a), on another machine, so
+				its milliseconds don't follow on from those above. Timed beside it on that machine, a build from before
+				the engine was a file of its own (D-279) was as fast.
 			</li>
 		</ul>
 
@@ -127,7 +135,7 @@ view! = |_|
 			<code>benchmarks/jsframework/README.md</code> says. The runner needs a small patch (in the same
 			folder): it counted events from before tracing began as the click's. Then:
 		</p>
-		<Code source={"just js-bench entries   # Roc Solid's two entries, built into the clone\njust js-bench bench     # them, then two rounds of every entry (about 75 minutes)\njust js-bench bench --rounds=1 --count=3 --benchmarks=01_,05_   # a quick look"} numbers={Bool.False} plain />
+		<Code source={"just js-bench entries   # Roc Solid's two entries, built into the clone\njust js-bench bench     # them, then two rounds of every entry (about an hour and a half)\njust js-bench bench --rounds=1 --count=3 --benchmarks=01_,05_   # a quick look"} numbers={Bool.False} plain />
 		<p>
 			The runner is headless, the benchmark's server on port 8089; each round runs one benchmark at a time
 			for every entry, the second round in reverse order. Run it on mains, with nothing else heavy

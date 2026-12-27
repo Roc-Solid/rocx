@@ -232,15 +232,12 @@ and what is parked, with why.
     maintainer kept it so (focusing a container makes Android's ScrollView follow it); an
     accessibility focus is the other way.
 - **js-framework-benchmark: what is still slower** (D-074; `just js-bench`, `benchmarks/jsframework/`).
-  `site/js-framework-benchmark.json` is the runner's run of 2026-12-07 at 2629d88, on rocx-engine:
-  CPU 1.46× the fastest (React 1.71×; 1.68× on runtime.js at 505b0e7, 2026-11-26), run memory 2.8 MB
-  (4.5), creating 1,000 rows 27.8 ms (vanillajs 19.1). Worse than on runtime.js: the download, 181
-  KB with brotli (67.7), the engine in the wasm (above); ready to use cold 853 ms (262; the last,
-  React 230), about 0.7 s of it the benchmark's server compressing the 600 KB wasm at brotli's
-  slowest as it sends it; and the first paint, 78 ms (30, the first then; now after vanillajs's 43
-  and Solid's 56): why the server-rendered page paints later isn't known yet. Since D-228 the
-  page preloads its wasm, which on the benchmark's server holds the stylesheet up (first paint 85
-  → 467 ms, measured beside the run): the next run shows it.
+  `site/js-framework-benchmark.json` is the runner's run of 2026-12-27 at c350714a, on a Mac mini (the run
+  before it was on another machine): CPU 1.48× the fastest (React 2.12×), run memory 3.0 MB (vanillajs
+  1.9), the download 174 KB with brotli, three quarters of it the engine. Furthest behind vanillajs: replacing
+  1,000 rows (96 ms, 56), swapping two (29, 17) and clearing 1,000 (44, 26). A cold load from a host with brotli
+  copies is as soon as the others' (586 ms over fast 4G, vanillajs 567, React 595), most of it the
+  benchmark's stylesheets.
   D-197 took a sixth off the script time of making rows and a quarter off a small change to a long
   list (a row kept makes no box, a known site's row isn't checked again, keys aren't copied to be
   looked up). What is left: each hole is a computation of its own; a list read again still runs Roc
