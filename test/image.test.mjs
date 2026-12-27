@@ -147,7 +147,7 @@ test("rocx build --image: an OCI image of the app's release, with no Dockerfile,
 	assert.deepEqual([...server.bytes.subarray(0, 4)], [0x7f, 0x45, 0x4c, 0x46], "a Linux executable (ELF)");
 	const names = sections(Buffer.from(server.bytes));
 	assert.ok(names.includes(".text") && names.includes(".symtab"), `its code, and its symbols for a backtrace: ${names}`);
-	assert.deepEqual(names.filter((name) => name.startsWith(".debug")), [], "no debug info");
+	assert.deepEqual(names.filter((name) => name.startsWith(".debug")), [], `no debug info: ${built.stderr}`);
 	for (const engine of ["turso_core", "tokio_postgres"]) assert.ok(!server.bytes.includes(engine), `no ${engine} in the host of a SQLite app`);
 	assert.ok(server.bytes.includes("rusqlite"), "SQLite, the database of an app that names none");
 	assert.deepEqual([files.get("app/data/").type, files.get("app/data/").uid, files.get("app/data/").owner], ["5", 65532, "nonroot"]);
