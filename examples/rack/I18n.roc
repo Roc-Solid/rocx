@@ -14,7 +14,7 @@ I18n := [].{
 	supported : List(Locales.Data)
 	supported = [Locales.en, Locales.pl]
 
-	## The tiles a new game starts with: the language's own, where Rack has its set.
+	## The tiles of a game started in a language: its own.
 	tiles : Intl -> Rack.Language
 	tiles = |intl| if (intl.tag() == "pl") Polish else English
 
@@ -89,7 +89,7 @@ english = [
 	{ name: "title.new", value: "New game · Rack" },
 	{ name: "intro.about", value: "Lay the words. Rack counts the points." },
 	{ name: "intro.new", value: "New game" },
-	{ name: "intro.new.hint", value: "2 to 4 players, Polish or English tiles" },
+	{ name: "intro.new.hint", value: "2 to 4 players" },
 	{ name: "intro.games", value: "Games played" },
 	{ name: "intro.games.none", value: "None yet" },
 	{ name: "intro.games.count", value: "{count, plural, one {# game} other {# games}}" },
@@ -104,11 +104,9 @@ english = [
 	{ name: "intro.install.get", value: "Download" },
 	{ name: "new.players", value: "Players" },
 	{ name: "new.players.count", value: "2 to 4" },
-	{ name: "new.tiles.hint", value: "Each letter's points, and how many tiles it has." },
 	{ name: "new.busy", value: "A game is in progress. Finish it, or throw it away from its menu (⋯), before starting another." },
 	{ name: "new.busy.back", value: "Back to the game" },
 	{ name: "new.title", value: "New game" },
-	{ name: "new.tiles", value: "The tiles" },
 	{ name: "new.hint.first", value: "Add the players." },
 	{ name: "new.hint", value: "Tap the players who play, or add someone new." },
 	{ name: "new.known", value: "Players played with" },
@@ -237,7 +235,7 @@ polish = [
 	{ name: "title.new", value: "Nowa gra · Rack" },
 	{ name: "intro.about", value: "Wy układacie słowa, Rack liczy punkty." },
 	{ name: "intro.new", value: "Nowa gra" },
-	{ name: "intro.new.hint", value: "2–4 graczy, polskie albo angielskie płytki" },
+	{ name: "intro.new.hint", value: "2–4 graczy" },
 	{ name: "intro.games", value: "Rozegrane gry" },
 	{ name: "intro.games.none", value: "Jeszcze żadnej" },
 	{ name: "intro.games.count", value: "{count, plural, one {# gra} few {# gry} many {# gier} other {# gry}}" },
@@ -252,11 +250,9 @@ polish = [
 	{ name: "intro.install.get", value: "Pobierz" },
 	{ name: "new.players", value: "Gracze" },
 	{ name: "new.players.count", value: "od 2 do 4" },
-	{ name: "new.tiles.hint", value: "Punkty każdej litery i liczba jej płytek." },
 	{ name: "new.busy", value: "Trwa gra. Zakończ ją albo porzuć w jej menu (⋯), zanim zaczniesz następną." },
 	{ name: "new.busy.back", value: "Wróć do gry" },
 	{ name: "new.title", value: "Nowa gra" },
-	{ name: "new.tiles", value: "Płytki" },
 	{ name: "new.hint.first", value: "Dodaj graczy." },
 	{ name: "new.hint", value: "Stuknij graczy, którzy grają, albo dodaj kogoś nowego." },
 	{ name: "new.known", value: "Gracze z poprzednich gier" },

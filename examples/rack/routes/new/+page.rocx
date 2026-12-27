@@ -9,7 +9,7 @@ import ../../Rack
 import ../../Generated/Paths
 import ../../components/NewGame
 
-## A new game: its players and its tiles (components/NewGame.rocx). Started, it is kept on the device
+## A new game: its players (components/NewGame.rocx), its tiles the page's language's. Started, it is kept on the device
 ## and its board is shown (`/`). While a game is in progress this page says so and leads back to it,
 ## rather than throwing it away: the game's own menu does that, and asks first.
 meta = { title: "New game · Rack" }
@@ -62,9 +62,10 @@ Setup := [].{
 
 <style>
 	.setup {
-		max-width: 34rem;
-		margin: 0 auto;
-		padding: 0.5rem 1rem 2rem;
+		display: flex;
+		flex-direction: column;
+		max-width: 36rem;
+		padding: 0.5rem 1rem 0;
 	}
 
 	.reading {

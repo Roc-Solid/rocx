@@ -943,6 +943,8 @@ motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on_f
 - **Presses**: a tappable view shows Android's ripple while pressed (`Press.kt`), shaped as its CSS
   box, in its element's colour at 12% (Material's pressed state), or `-webkit-tap-highlight-color`;
   none where the page styles the element `:active` (its own feedback) or that colour is transparent.
+  A page that wants its own in browsers and the ripple here writes `:active:hover`: nothing is hovered on
+  a phone.
   `:active` follows a press after Android's tap timeout (a finger that scrolls presses nothing).
 - Tried with a large app: its Undo toast slides in (`toast-in`) and out (`transition:out`), its
   command palette fades and scales in (`transition:in`), opens with Ctrl+K and `/` (its keyboard half,

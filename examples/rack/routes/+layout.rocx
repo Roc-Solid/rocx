@@ -17,6 +17,8 @@ import ../components/Name
 ## is kept. The places and the flag show once the language has settled, so no English word flashes by on the way. The
 ## styles are a `<link>` to their file; a phone draws the pages itself, with no document (D-160),
 ## and styles them by the stylesheet compiled into the app (D-156).
+## A page is at least as tall as the screen (its `<main>` takes what the header leaves), so what belongs
+## at the bottom of the screen can be there. A button or a card pressed gives a little in a browser; on Android the shell shows its ripple.
 ## The tab's icon is Rack's R tile with its point, an SVG written into the page (a `data:` URL), so it
 ## shows under any base (the static copy's /rack/) with nothing to fetch.
 view! = |{ meta, children, .. }| {
@@ -83,6 +85,10 @@ view! = |{ meta, children, .. }| {
 		--fresh: #fff4cc;
 		--accent: #c2410c;
 		--focus: #2563eb;
+		--lift: 0 1px 2px rgb(38 35 31 / 0.06), 0 6px 18px rgb(38 35 31 / 0.06);
+		--lift-more: 0 2px 4px rgb(38 35 31 / 0.08), 0 12px 28px rgb(38 35 31 / 0.12);
+		--spring: cubic-bezier(0.3, 1.4, 0.5, 1);
+		--ease: cubic-bezier(0.2, 0, 0, 1);
 	}
 
 	:global(a) {
@@ -91,11 +97,32 @@ view! = |{ meta, children, .. }| {
 	}
 
 	:global(body) {
+		display: flex;
+		flex-direction: column;
+		min-height: 100vh;
+		min-height: 100dvh;
 		margin: 0;
 		background: var(--paper);
 		color: var(--ink);
 		font-family: system-ui, sans-serif;
 		font-size: 1rem;
+	}
+
+	:global(body > main) {
+		flex: 1 0 auto;
+		align-self: center;
+		box-sizing: border-box;
+		width: 100%;
+	}
+
+	/* Pressed, a button or a card gives. `:hover` is in it for the phone's app, where nothing is ever
+	   hovered: a page's own `:active` would take the place of Android's ripple. */
+	:global(button), :global(a.choice), :global(a.last), :global(a.cta), :global(a.back), :global(.list a) {
+		transition: scale 160ms var(--ease), background-color 200ms, border-color 200ms, box-shadow 200ms, color 200ms, opacity 200ms;
+	}
+
+	:global(button:active:hover:not(:disabled)), :global(a.choice:active:hover), :global(a.last:active:hover), :global(a.cta:active:hover), :global(a.back:active:hover), :global(.list a:active:hover) {
+		scale: 0.96;
 	}
 
 	/* One row on a phone too (the name is its R there); where even that doesn't fit, the places and the
@@ -106,8 +133,10 @@ view! = |{ meta, children, .. }| {
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.5rem 1rem;
-		max-width: 34rem;
-		margin: 0 auto;
+		align-self: center;
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 36rem;
 		padding: 1rem 1rem 0.25rem;
 	}
 
@@ -176,7 +205,15 @@ view! = |{ meta, children, .. }| {
 		}
 
 		:global(body:has(main.wide)) .top {
-			max-width: var(--wide);
+			max-width: calc(var(--wide) + 2rem);
+		}
+	}
+
+	/* Less motion asked for: none (Roc's transitions play none by themselves). */
+	@media (prefers-reduced-motion: reduce) {
+		:global(*) {
+			animation: none !important;
+			transition: none !important;
 		}
 	}
 </style>

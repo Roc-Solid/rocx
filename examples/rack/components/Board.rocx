@@ -1,5 +1,6 @@
 import pf.Html
 import pf.Browser
+import pf.Transition
 import pf.Solid exposing [create_memo!, create_signal!, create_signal_with!, use_context!]
 import intl.Intl
 import intl.Language
@@ -52,6 +53,8 @@ Board := [].{
 		(stage!, set_stage!) = create_signal!(Board.playing)
 		# Whether the game's menu (⋯: undo, end, throw away) is open.
 		(menu!, set_menu!) = create_signal!(Bool.False)
+		# Whether the letters not seen yet are unfolded.
+		(unseen!, set_unseen!) = create_signal!(Bool.False)
 		(fitting!, set_fitting!) = create_signal!(Board.fits)
 		(racks!, set_racks!) = create_signal!(Rack.nobody)
 		# The board a word is laid on: now's, or, while a past move is changed, the one before it.
@@ -196,7 +199,7 @@ Board := [].{
 			set_stage!(Ending)
 			set_menu!(Bool.False)
 		}
-		<section class="game-board" aria-labelledby="game-title">
+		<section class="game-board" aria-labelledby="game-title" transition:in={Transition.fade}>
 			<h1 id="game-title" class="title">{intl!().t("nav.game", [])}</h1>
 			<ol class="players" aria-label={intl!().t("board.scores", [])}>
 				{...game.players.map_with_index(|name, at|
@@ -204,12 +207,12 @@ Board := [].{
 						{if (stage!() == Playing and Board.can_pick(game, at)) {
 							<button type="button" class="player" aria-pressed={if (Rack.turn(game) == at) "true" else "false"} on:click={|| change!(Rack.play_next(game, at))}>
 								<span class="name">{name}</span>
-								<span class="score">{Board.score(turns!(), at)}</span>
+								<span class="score">{...[Board.score(turns!(), at)].map(|sum| <span key={sum} class="points" transition:in={Board.counted}>{sum}</span>)}</span>
 							</button>
 						} else {
 							<div class="player">
 								<span class="name">{name}</span>
-								<span class="score">{Board.score(turns!(), at)}</span>
+								<span class="score">{...[Board.score(turns!(), at)].map(|sum| <span key={sum} class="points" transition:in={Board.counted}>{sum}</span>)}</span>
 							</div>
 						}}
 					</li>
@@ -226,7 +229,7 @@ Board := [].{
 							<button id="game-more" type="button" class="more" aria-expanded={if (menu!()) "true" else "false"} aria-controls="game-menu" aria-label={intl!().t("menu", [])} on:click={|| set_menu!(!menu!())} on:keydown.Escape={close_menu!}><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 10h0.01M10 10h0.01M16 10h0.01" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" fill="none" /></svg></button>
 						</div>
 						{if (menu!()) {
-							<div id="game-menu" class="menu" role="group" aria-label={intl!().t("menu", [])} on:keydown.Escape={close_menu!}>
+							<div id="game-menu" class="menu" role="group" transition:in={Board.opened} transition:out={Transition.fade.ms(120)} aria-label={intl!().t("menu", [])} on:keydown.Escape={close_menu!}>
 								<button type="button" on:click={undo!} disabled={game.moves.is_empty()}>{intl!().t("undo", [])}</button>
 								<button type="button" on:click={end!}>{intl!().t("end", [])}</button>
 								<button type="button" class="quiet" on:click={throw_away!}>{intl!().t("quit", [])}</button>
@@ -239,7 +242,7 @@ Board := [].{
 						}}
 					</div>
 				Ending =>
-					<form class="enter" on:submit={|| finish!(game, racks!())} aria-labelledby="end-title">
+					<form class="enter" transition:in={Board.opened} on:submit={|| finish!(game, racks!())} aria-labelledby="end-title">
 						<h2 id="end-title">{intl!().t("end.title", [])}</h2>
 						<p class="hint">{intl!().t("end.hint", [])}</p>
 						<ul class="racks">
@@ -258,7 +261,7 @@ Board := [].{
 						</div>
 					</form>
 				Quitting =>
-					<div class="enter">
+					<div class="enter" transition:in={Board.opened}>
 						<p>{intl!().t("quit.ask", [])}</p>
 						<div class="actions">
 							<button type="button" class="danger" on:click={quit!}>{intl!().t("quit.yes", [])}</button>
@@ -273,7 +276,7 @@ Board := [].{
 					<p class="from">{Board.from(intl!(), place!())}</p>
 					<input id="word" class="typing" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" value={draft!()} maxlength??={Board.longest(board!(), place!())} disabled={place!() == NoStart} aria-label={Board.typing(intl!(), place!())} aria-describedby="said" on:input.value={type!} on:keydown.Escape={drop!} />
 					{if (Board.laid(attempt!()).len() > 0) {
-						<div class="blanks">
+						<div class="blanks" transition:in={Transition.fade}>
 							<span id="blanks-label">{intl!().t("board.blanks", [])}</span>
 							<div class="letters" role="group" aria-labelledby="blanks-label">
 								{...Board.laid(attempt!()).map(|tile|
@@ -290,23 +293,28 @@ Board := [].{
 					</div>
 				</form>
 			}}
-			<details class="unseen">
-				<summary>{intl!().t("unseen", [{ name: "count", value: Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()) }])}</summary>
-				<ul aria-label={intl!().t("unseen.label", [])}>
-					{...Rack.unseen(game.language, now!()).map(|each|
-						<li key={Rack.piece_text(each.piece)} class:gone={each.left == 0}>
-							<span class="letter">{I18n.piece(intl!(), each.piece)}</span>
-							<span class="count">{each.left.to_str()}</span>
-						</li>
-					)}
-				</ul>
-			</details>
+			<div class="unseen" class:open={unseen!()}>
+				<button type="button" class="unfold" aria-expanded={if (unseen!()) "true" else "false"} aria-controls="unseen-letters" on:click={|| set_unseen!(!unseen!())}>
+					<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M7 4l6 6-6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+					<span>{intl!().t("unseen", [{ name: "count", value: Int(Rack.unseen_count(game.language, now!()).to_i64_wrap()) }])}</span>
+				</button>
+				<div id="unseen-letters" class="fold">
+					<ul aria-label={intl!().t("unseen.label", [])}>
+						{...Rack.unseen(game.language, now!()).map(|each|
+							<li key={Rack.piece_text(each.piece)} class:gone={each.left == 0}>
+								<span class="letter">{I18n.piece(intl!(), each.piece)}</span>
+								<span class="count">{each.left.to_str()}</span>
+							</li>
+						)}
+					</ul>
+				</div>
+			</div>
 			<h2>{intl!().t("moves", [])}</h2>
 			<div class="moves-box">
 				{if (game.moves.is_empty()) <p class="hint">{intl!().t("moves.none", [])}</p>}
 				<ol class="moves" aria-label={intl!().t("moves.label", [])}>
 				{...Board.recent(intl!(), game, turns!()).map(|shown|
-					<li key={shown.at} class:editing={stage!() == Editing(shown.at)}>
+					<li key={shown.at} class:editing={stage!() == Editing(shown.at)} transition:move={Transition.glide} transition:in={Board.opened}>
 						<span class="number">{(shown.at + 1).to_str()}</span>
 						<span class="who">{shown.name}</span>
 						<span class="what">
@@ -329,6 +337,14 @@ Board := [].{
 
 	no_start : [NoStart, Start(Rack.Place)]
 	no_start = NoStart
+
+	## How a panel, the menu or a new move comes: down into its place.
+	opened : Transition
+	opened = Transition.fly({ x: 0, y: -10 }).ms(240).easing("cubic-bezier(0.2, 0, 0, 1)")
+
+	## How a score that changed comes.
+	counted : Transition
+	counted = Transition.style([{ name: "scale", value: "1.5" }, { name: "opacity", value: "0" }]).ms(380).easing("cubic-bezier(0.3, 1.4, 0.5, 1)")
 
 	no_blanks : List(U64)
 	no_blanks = []
@@ -580,8 +596,10 @@ Board := [].{
 			border: 2px solid var(--line);
 			border-radius: 0.8rem;
 			background: #ffffff;
+			box-shadow: var(--lift);
 			color: var(--ink);
 			font: inherit;
+			transition: background-color 260ms, border-color 260ms;
 		}
 
 		button.player {
@@ -609,6 +627,10 @@ Board := [].{
 			font-weight: 600;
 			text-overflow: ellipsis;
 			white-space: nowrap;
+		}
+
+		.points {
+			display: inline-block;
 		}
 
 		.score {
@@ -718,7 +740,7 @@ Board := [].{
 			text-transform: none;
 		}
 
-		input:focus-visible, button:focus-visible, summary:focus-visible {
+		input:focus-visible, button:focus-visible {
 			outline: 3px solid var(--focus);
 			outline-offset: 2px;
 		}
@@ -785,6 +807,7 @@ Board := [].{
 			flex: 1;
 			border-color: var(--board);
 			background: var(--board);
+			box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.18);
 			color: #ffffff;
 			font-weight: 700;
 		}
@@ -850,17 +873,50 @@ Board := [].{
 			font-weight: 700;
 		}
 
-		.unseen summary {
+		.unfold {
+			display: flex;
+			align-items: center;
+			gap: 0.4rem;
+			margin-left: -0.35rem;
+			padding: 0.35rem;
+			border: 0;
+			background: transparent;
 			color: var(--ink-soft);
-			font-weight: 600;
 			cursor: pointer;
+		}
+
+		.unfold svg {
+			transition: rotate 260ms var(--ease);
+		}
+
+		.open .unfold svg {
+			rotate: 90deg;
+		}
+
+		/* Folded, a row of no height; unfolded, as high as the letters: what is under it moves with it.
+		   Folded, nothing in it is read or reached. */
+		.fold {
+			display: grid;
+			grid-template-rows: 0fr;
+			visibility: hidden;
+			opacity: 0;
+			transition: grid-template-rows 280ms var(--ease), opacity 280ms var(--ease), visibility 280ms, margin-top 280ms var(--ease);
+		}
+
+		.open .fold {
+			grid-template-rows: 1fr;
+			margin-top: 0.35rem;
+			visibility: visible;
+			opacity: 1;
 		}
 
 		.unseen ul {
 			display: flex;
 			flex-wrap: wrap;
-			gap: 0.3rem;
-			margin: 0.5rem 0 0;
+			gap: 0.35rem;
+			min-height: 0;
+			overflow: hidden;
+			margin: 0;
 			padding: 0;
 			list-style: none;
 		}
@@ -869,10 +925,12 @@ Board := [].{
 			display: flex;
 			align-items: center;
 			gap: 0.25rem;
-			padding: 0.2rem 0.45rem;
+			padding: 0.25rem 0.5rem 0.3rem;
 			border-radius: 0.4rem;
 			background: var(--wood);
+			box-shadow: inset 0 -2px 0 var(--wood-edge);
 			font-size: 0.85rem;
+			transition: opacity 300ms;
 		}
 
 		.unseen li.gone {

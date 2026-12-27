@@ -8,6 +8,8 @@ import ../Rack
 ## alone), or empty (its bonus, if it has one). The tiles of the word being laid are marked, and the
 ## last move's; the square a word starts on shows the way it goes.
 ##
+## A tile lands on its square as its letter is typed, and a move's tiles are put down once it is played.
+##
 ## Played on (`pick!`), each square is a button, named for a screen reader as a player says it
 ## (`H8, double word`; `H8, K, 2 points`). Only the current square is in the Tab order; the arrow
 ## keys move along the board (`move!`), and Enter or a tap picks the square. Replayed, it is a
@@ -268,10 +270,25 @@ Grid := [].{
 		.tile.new {
 			background: var(--fresh);
 			box-shadow: inset 0 0 0 2px var(--board);
+			animation: land 220ms var(--spring);
 		}
 
 		.tile.last {
 			box-shadow: inset 0 0 0 2px var(--accent);
+			animation: put 320ms var(--ease);
+		}
+
+		@keyframes land {
+			from {
+				opacity: 0;
+				transform: translateY(-20%) scale(1.3);
+			}
+		}
+
+		@keyframes put {
+			40% {
+				transform: scale(0.9);
+			}
 		}
 
 		/* The letter a little up and left of the middle, as on a tile, so its points have the corner. */

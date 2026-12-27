@@ -85,9 +85,10 @@ Game := [].{
 
 <style>
 	.game {
-		max-width: 34rem;
-		margin: 0 auto;
-		padding: 0.5rem 1rem 2rem;
+		display: flex;
+		flex-direction: column;
+		max-width: 36rem;
+		padding: 0.5rem 1rem 1rem;
 	}
 
 	.reading {
@@ -97,7 +98,7 @@ Game := [].{
 	/* A desktop's: the board and the column beside it (the layout's --wide). */
 	@media (min-width: 60rem) {
 		.game.wide {
-			max-width: var(--wide);
+			max-width: calc(var(--wide) + 2rem);
 			padding-bottom: 1rem;
 		}
 	}

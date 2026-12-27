@@ -262,8 +262,7 @@ Played := [].{
 		display: flex;
 		flex-direction: column;
 		gap: 0.6rem;
-		max-width: 34rem;
-		margin: 0 auto;
+		max-width: 36rem;
 		padding: 0.5rem 1rem 2rem;
 	}
 
@@ -312,6 +311,7 @@ Played := [].{
 		border: 1px solid var(--line);
 		border-radius: 0.8rem;
 		background: #ffffff;
+		box-shadow: var(--lift);
 		color: var(--ink);
 		font-weight: 400;
 		text-decoration: none;
@@ -475,7 +475,7 @@ Played := [].{
 			grid-template-areas: "replay back" "replay title" "replay sheet" "moves moves" "rounds rounds" "forget forget";
 			gap: 0.6rem 1.5rem;
 			align-items: start;
-			max-width: var(--wide);
+			max-width: calc(var(--wide) + 2rem);
 			padding-bottom: 1rem;
 		}
 

@@ -1,34 +1,26 @@
 import pf.Html
+import pf.Transition
 import pf.Solid exposing [create_signal!, use_context!]
 import intl.Intl
 import intl.Language
 import ../I18n
 import ../Rack
 
-## A new game, in two parts: who plays, then whose letters (Polish or English tiles, the app's
-## language's at first).
+## A new game: who plays. Its tiles are the page's language's as it starts, and stay the game's if the
+## language changes later.
 ## The players played with before are a row of names to tap (tapped again, one is left out; ×, one
 ## is forgotten); a new one is typed in, and Enter adds it. Those playing are listed below, each with
 ## a × that takes them out of this game (a name mistyped, say). Who goes first is picked on the
-## board, as the table draws for it. Two to four players start it.
+## board, as the table draws for it. Two to four players start it, with a button at the bottom of a
+## phone's screen, where a thumb is, in sight however long the names get.
 NewGame := [].{
 
 	## What is wrong with the players picked, said in the page's language.
 	Problem : [Fine, Most, Empty, Taken, Fewest]
 
-	## The tiles picked, or none yet: then the page's language's, as it is now (it is known only once
-	## the page is drawn).
-	Tiles : [Default, Picked(Rack.Language)]
-
 	view! : { known : List(Str), start! : List(Str), Rack.Language => {}, forget! : Str => {} } => Html
 	view! = |{ known, start!, forget! }| {
 		{ intl!, .. } = use_context!(Language.language_context)
-		(tiles!, set_tiles!) = create_signal!(NewGame.default_tiles)
-		language! = ||
-			match tiles!() {
-				Picked(picked) => picked
-				Default => I18n.tiles(intl!())
-			}
 		(chosen!, set_chosen!) = create_signal!(Rack.nobody)
 		(typed!, set_typed!) = create_signal!("")
 		(problem!, set_problem!) = create_signal!(NewGame.fine)
@@ -68,10 +60,10 @@ NewGame := [].{
 			if chosen!().len() < Rack.fewest {
 				set_problem!(Fewest)
 			} else {
-				start!(chosen!(), language!())
+				start!(chosen!(), I18n.tiles(intl!()))
 			}
 		}
-		<section class="new" aria-labelledby="new-title">
+		<section class="new" aria-labelledby="new-title" transition:in={Transition.fly({ x: 0, y: 10 }).ms(260)}>
 			<h1 id="new-title">{intl!().t("new.title", [])}</h1>
 			<section class="part" aria-labelledby="players-title">
 				<div class="part-head">
@@ -82,7 +74,7 @@ NewGame := [].{
 				{if (!known.is_empty()) {
 					<ul class="known" aria-label={intl!().t("new.known", [])}>
 						{...known.map(|name|
-							<li key={name} class:chosen={chosen!().contains(name)}>
+							<li key={name} class:chosen={chosen!().contains(name)} transition:move={Transition.glide} transition:out={Transition.scale(0.7).ms(140)}>
 								<button type="button" class="pick" aria-pressed={if (chosen!().contains(name)) "true" else "false"} on:click={|| pick!(name)}>
 									<span class="place" aria-hidden="true">{if (chosen!().contains(name)) "✓" else ""}</span>
 									{name}
@@ -98,11 +90,11 @@ NewGame := [].{
 				</form>
 				<p class="problem" role="alert">{NewGame.said(intl!(), problem!())}</p>
 				{if (!chosen!().is_empty()) {
-					<div class="playing">
+					<div class="playing" transition:in={Transition.fade}>
 						<span class="playing-label" id="playing-label">{intl!().t("new.order", [])}</span>
 						<ul class="order" aria-labelledby="playing-label">
 							{...chosen!().map(|name|
-								<li key={name}>
+								<li key={name} transition:move={Transition.glide} transition:in={NewGame.pop} transition:out={Transition.scale(0.7).ms(140)}>
 									<span class="name">{name}</span>
 									<button type="button" class="out" aria-label={intl!().t("new.out", [{ name: "name", value: Text(name) }])} on:click={|| take_out!(name)}>×</button>
 								</li>
@@ -111,26 +103,18 @@ NewGame := [].{
 					</div>
 				}}
 			</section>
-			<section class="part" aria-labelledby="tiles-title">
-				<div class="part-head">
-					<h2 id="tiles-title">{intl!().t("new.tiles", [])}</h2>
-				</div>
-				<div class="languages" role="group" aria-labelledby="tiles-title">
-					{...Rack.languages.map(|choice|
-						<button key={choice.1} type="button" class="language" aria-pressed={if (language!() == choice.0) "true" else "false"} on:click={|| set_tiles!(Picked(choice.0))}>{choice.1}</button>
-					)}
-				</div>
-				<p class="hint">{intl!().t("new.tiles.hint", [])}</p>
-			</section>
-			<button type="button" class="start" disabled={chosen!().len() < Rack.fewest} on:click={begin!}>{intl!().t("new.start", [])}</button>
+			<div class="go">
+				<button type="button" class="start" disabled={chosen!().len() < Rack.fewest} on:click={begin!}>{intl!().t("new.start", [])}</button>
+			</div>
 		</section>
 	}
 
+	## A player's name as it lands: a little past its size, then at it.
+	pop : Transition
+	pop = Transition.scale(0.6).ms(260).easing("cubic-bezier(0.3, 1.4, 0.5, 1)")
+
 	fine : NewGame.Problem
 	fine = Fine
-
-	default_tiles : NewGame.Tiles
-	default_tiles = Default
 
 	## What is wrong, in words.
 	said : Intl, NewGame.Problem -> Str
@@ -146,6 +130,7 @@ NewGame := [].{
 	<style>
 		.new {
 			display: flex;
+			flex: 1;
 			flex-direction: column;
 			gap: 1rem;
 			padding-top: 0.5rem;
@@ -165,6 +150,7 @@ NewGame := [].{
 			border: 1px solid var(--line);
 			border-radius: 1rem;
 			background: #ffffff;
+			box-shadow: var(--lift);
 		}
 
 		.part-head {
@@ -214,6 +200,7 @@ NewGame := [].{
 			border: 1px solid var(--line);
 			border-radius: 999px;
 			background: var(--paper);
+			transition: background-color 200ms, border-color 200ms;
 		}
 
 		.known li.chosen {
@@ -331,6 +318,7 @@ NewGame := [].{
 			padding: 0.3rem 0.3rem 0.3rem 0.75rem;
 			border-radius: 999px;
 			background: var(--wood);
+			box-shadow: inset 0 -2px 0 var(--wood-edge);
 			font-weight: 700;
 		}
 
@@ -347,35 +335,33 @@ NewGame := [].{
 			color: var(--ink);
 		}
 
-		/* The tiles: a segmented control, one of two. */
-		.languages {
+		/* At the bottom of the screen, and over the names that go under it. */
+		.go {
+			position: sticky;
+			bottom: 0;
 			display: flex;
-			padding: 0.25rem;
-			border-radius: 0.8rem;
-			background: var(--plain);
+			margin: auto -1rem 0;
+			padding: 1.25rem 1rem 1rem;
+			padding-bottom: max(1rem, env(safe-area-inset-bottom));
+			background: linear-gradient(to bottom, rgb(251 247 238 / 0), #fbf7ee 1.25rem);
 		}
 
-		.language {
-			flex: 1;
-			padding: 0.55rem 0.9rem;
-			border: 0;
-			border-radius: 0.6rem;
-			background: transparent;
-			color: var(--ink-soft);
-			font-weight: 700;
-		}
-
-		.language[aria-pressed="true"] {
-			background: #ffffff;
-			box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
-			color: var(--board);
+		/* A desktop has no thumb to reach with: right under the names. */
+		@media (min-width: 48rem) {
+			.go {
+				position: static;
+				margin-top: 0;
+				padding-top: 0;
+			}
 		}
 
 		.start {
+			flex: 1;
 			padding: 0.95rem 1rem;
 			border: 0;
 			border-radius: 0.9rem;
 			background: var(--board);
+			box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.18), var(--lift);
 			color: #ffffff;
 			font-size: 1.1rem;
 			font-weight: 800;

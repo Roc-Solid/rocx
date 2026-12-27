@@ -1,12 +1,12 @@
 import pf.Html
 
 ## Rack's name as a row of tiles, each letter with its points in English's set. They are as big as the
-## text around them. In the header (`short`) a narrow screen shows the R alone, so the places and the
+## text around them. Where they are big (the start screen) they land one after the other. In the header (`short`) a narrow screen shows the R alone, so the places and the
 ## language fit beside it; the start screen writes the whole name there (Intro.rocx).
 Name := [].{
 	view! : { short : Bool } => Html
 	view! = |{ short }|
-		<span class="tiles" class:short={short} aria-hidden="true">
+		<span class="tiles" class:short={short} class:landing={!short} aria-hidden="true">
 			<span class="tile">R<sub>1</sub></span>
 			<span class="tile rest">A<sub>1</sub></span>
 			<span class="tile rest">C<sub>3</sub></span>
@@ -30,6 +30,7 @@ Name := [].{
 			border: 1px solid var(--wood-edge);
 			border-radius: 0.28em;
 			background: var(--wood);
+			box-shadow: inset 0 -0.08em 0 var(--wood-edge);
 			color: var(--ink);
 			font-weight: 800;
 		}
@@ -40,6 +41,29 @@ Name := [].{
 			bottom: 0.05em;
 			font-size: 0.5em;
 			font-weight: 700;
+		}
+
+		.landing .tile {
+			animation: land 420ms var(--spring) backwards;
+		}
+
+		.landing .tile:nth-child(2) {
+			animation-delay: 70ms;
+		}
+
+		.landing .tile:nth-child(3) {
+			animation-delay: 140ms;
+		}
+
+		.landing .tile:nth-child(4) {
+			animation-delay: 210ms;
+		}
+
+		@keyframes land {
+			from {
+				opacity: 0;
+				transform: translateY(-0.7em) rotate(-8deg) scale(1.15);
+			}
 		}
 
 		@media (max-width: 32rem) {

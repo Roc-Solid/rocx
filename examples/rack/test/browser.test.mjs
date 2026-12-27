@@ -63,6 +63,22 @@ async function newGame(tab, names) {
 	await (await button(tab, "Start the game")).click();
 }
 
+/** A game started while the page is in Polish, so with Polish tiles, then the page in English again:
+ * the game keeps the tiles it started with. */
+async function polishGame(tab, names) {
+	await (await button(tab, "Language: English. Change to Polish")).click();
+	await toNewGame(tab, /^Nowa gra/);
+	for (const name of names) {
+		const field = await tab.findByLabelText("Imię nowego gracza");
+		await field.fill(name);
+		await field.press("Enter");
+		await button(tab, `Usuń gracza ${name} z gry`);
+	}
+	await (await button(tab, "Zacznij grę")).click();
+	await tab.findByText(`Ruch: ${names[0]}`);
+	await (await button(tab, "Język: polski. Zmień na angielski")).click();
+}
+
 /** A word typed from a square (its name as the board says it): tapped once for across, twice for
  * down, then typed, each letter landing on the board. */
 async function lay(tab, square, word, { down = false } = {}) {
@@ -85,11 +101,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await toNewGame(tab);
-			assert.equal((await button(tab, "English")).attr("aria-pressed"), "true", "the page's language's tiles unless picked otherwise");
-			await (await button(tab, "Polski")).click();
-			assert.equal((await button(tab, "Polski")).attr("aria-pressed"), "true");
-			await newGame(tab, ["Ada", "Bo"]);
+			await polishGame(tab, ["Ada", "Bo"]);
 			await tab.findByText("Ada's move");
 			await tab.findByText("Who goes first? Tap their name.");
 			// The game took the form's place: Back is the start, with the game in it, not a form that can
@@ -148,7 +160,15 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await tab.goto(`${app.url}/`);
 			await tab.findByText("Ada's move");
 			assert.deepEqual(await scores(tab), [["Ada", "10"], ["Bo", "7"]]);
-			await tab.findByText("Letters not seen yet: 95");
+			// Folded till they are asked for: unseen by a screen reader too, then in sight, then folded again.
+			const letters = () => tab.page.eval(`(() => { const fold = document.querySelector("#unseen-letters"); return { height: Math.round(fold.getBoundingClientRect().height), seen: getComputedStyle(fold).visibility }; })()`);
+			assert.deepEqual(await letters(), { height: 0, seen: "hidden" });
+			const unfold = await button(tab, "Letters not seen yet: 95");
+			await unfold.click();
+			await tab.waitFor(async () => (await letters()).height > 40 && (await letters()).seen === "visible");
+			assert.equal((await button(tab, "Letters not seen yet: 95")).attr("aria-expanded"), "true");
+			await unfold.click();
+			await tab.waitFor(async () => (await letters()).height === 0 && (await letters()).seen === "hidden");
 
 			// The end: Ada went out; Bo had Ź and A left (10). Ada 10 + 10, Bo 7 − 10.
 			await fromMenu(tab, "End the game");
@@ -282,7 +302,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await field.fill("Eve");
 			await field.press("Enter");
 			await button(tab, "Take Eve out of the game");
-			assert.deepEqual(await tab.page.eval(`[...document.querySelectorAll(".order li")].map((li) => li.textContent.replace("×", "").trim())`), ["Ada", "Bo", "Cy", "Eve"]);
+			assert.deepEqual(await tab.page.eval(`[...document.querySelectorAll(".order li:not([inert])")].map((li) => li.textContent.replace("×", "").trim())`), ["Ada", "Bo", "Cy", "Eve"]);
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();
@@ -346,7 +366,6 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await tab.findByText("Nowa gra");
 			assert.equal(await tab.page.eval("document.documentElement.lang"), "pl");
 			assert.equal(await tab.page.eval(`localStorage.getItem("rack.language")`), JSON.stringify("pl"));
-			assert.equal((await button(tab, "Polski")).attr("aria-pressed"), "true", "Polish tiles for a game in Polish");
 
 			// A reload: rendered in English, as the static copy's HTML is, then in Polish once drawn.
 			await tab.goto(`${app.url}/`);
@@ -429,7 +448,6 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			assert.deepEqual(await beforeSettling(polish), [], "no word before a path nothing answers settles");
 			await polish.goto(`${app.url}/`);
 			await toNewGame(polish, /^Nowa gra/);
-			assert.equal((await polish.findByRole("button", { name: "Polski" })).attr("aria-pressed"), "true");
 			assert.equal(await polish.page.eval(`localStorage.getItem("rack.language")`), null, "the device's language isn't kept: it follows the device");
 			assert.deepEqual(polish.errors, []);
 		} finally {
@@ -453,9 +471,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await toNewGame(tab);
-			await (await button(tab, "Polski")).click();
-			await newGame(tab, ["Ada", "Bo"]);
+			await polishGame(tab, ["Ada", "Bo"]);
 			// KOR, mistyped for KOT: 4 × 2; then ON from H9, across R's square's neighbour: ON 3 · OO 2 · RN 3.
 			await lay(tab, "G8", "kor");
 			await (await tab.findByLabelText(WORD)).press("Enter");
@@ -502,9 +518,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await toNewGame(tab);
-			await (await button(tab, "Polski")).click();
-			await newGame(tab, ["Ada", "Bo"]);
+			await polishGame(tab, ["Ada", "Bo"]);
 			// KOT from G8, its O (on H8) a blank: (2 + 0 + 2) × 2.
 			await lay(tab, "G8", "kot");
 			await (await button(tab, "O on H8, a blank")).click();
@@ -532,9 +546,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await toNewGame(tab);
-			await (await button(tab, "Polski")).click();
-			await newGame(tab, ["Ada", "Bo"]);
+			await polishGame(tab, ["Ada", "Bo"]);
 			await lay(tab, "F8", "dawidekx");
 			assert.equal(await (await tab.findByLabelText(WORD)).value(), "DAWIDEK", "the field reaches seven empty squares (its letters as the set writes them)");
 			await tab.findByRole("button", { name: "L8, K, 2 points, being laid" });
@@ -551,9 +563,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
-			await toNewGame(tab);
-			await (await button(tab, "Polski")).click();
-			await newGame(tab, ["Ada", "Bo"]);
+			await polishGame(tab, ["Ada", "Bo"]);
 			await tab.findByText("Ada's move");
 			await tab.findByRole("heading", { name: "Game" });
 			assert.deepEqual(await tab.page.eval(`[...document.querySelector(".game-board").children].map((child) => child.className.split(" ")[0])`).then((names) => names.slice(0, 4)), ["title", "players", "now", "grid"], "the page's heading (unseen), the scores, whose move it is, then the board");
@@ -722,7 +732,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 		}
 	});
 
-	test("the start screen: a new game and the games played, the last game's result; the new game's form at /new, its players and tiles in two parts; a game in progress isn't replaced from there", async () => {
+	test("the start screen: a new game and the games played, the last game's result; the new game's form at /new, its players; a game in progress isn't replaced from there", async () => {
 		const tab = await browser.open(`${app.url}/`);
 		try {
 			await fresh(tab);
@@ -731,7 +741,7 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			await toNewGame(tab);
 			assert.equal(await tab.page.eval("location.pathname"), "/new");
 			await tab.findByRole("heading", { name: "Players" });
-			await tab.findByRole("heading", { name: "The tiles" });
+			assert.equal(await tab.queryByRole("button", { name: "Polski" }), null, "no tiles to pick: the page's language's");
 			await newGame(tab, ["Ada", "Bo"]);
 			await tab.findByText("Ada's move");
 			assert.equal(await tab.page.eval("location.pathname"), "/", "the board, at the start");
@@ -741,6 +751,31 @@ eachEngine("Rack in a browser", { parallel: true }, (engine) => {
 			assert.equal(await tab.queryByRole("textbox", { name: "A new player's name" }), null);
 			await (await tab.findByRole("link", { name: "Back to the game" })).click();
 			await tab.findByText("Ada's move");
+			assert.deepEqual(tab.errors, []);
+		} finally {
+			tab.close();
+		}
+	});
+
+	test("on a phone's screen, what is at its bottom: the start's last lines with the app's code, and the button that starts a game, in sight however many names there are", async () => {
+		const tab = await browser.open(`${app.url}/`, { viewport: { width: 393, height: 852 } });
+		try {
+			await fresh(tab);
+			const under = (selector) => tab.page.eval(`Math.round(innerHeight - document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().bottom)`);
+			await tab.findByText("Everything stays on this device.");
+			await tab.findByRole("img", { name: "Code of the Android app's address" });
+			await tab.waitFor(async () => (await under(".foot")) === 16);
+			assert.equal(await tab.page.eval("document.documentElement.scrollHeight"), 852, "all of it in one screen");
+			await tab.page.eval(`localStorage.setItem("rack.players", JSON.stringify(Array.from({ length: 60 }, (_, i) => "Player " + i)))`);
+			await tab.goto(`${app.url}/new`);
+			await button(tab, "Forget Player 59");
+			assert.ok(await tab.page.eval("document.documentElement.scrollHeight > innerHeight"), "names past the screen");
+			await tab.waitFor(async () => (await under(".start")) === 16);
+			await tab.page.eval(`localStorage.setItem("rack.players", "[]")`);
+			await tab.goto(`${app.url}/new`);
+			await tab.findByText("Add the players.");
+			// With no names too.
+			await tab.waitFor(async () => (await under(".start")) === 16);
 			assert.deepEqual(tab.errors, []);
 		} finally {
 			tab.close();
