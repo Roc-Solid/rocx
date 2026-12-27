@@ -1138,7 +1138,7 @@ fixed` views sit on a layer over the page that doesn't scroll; `position: sticky
 (or `bottom`) from its scroll view's edge within its parent, moved by the applier as the scroll
 goes. `on:viewport` handlers are
 told their element's scroll and size after each layout that changed them (a header that packs what
-doesn't fit into "More" does). `on:inview` and `on:passing` handlers (D-198) are told where their
+doesn't fit into "More" does), and after a scroll that no render follows. `on:inview` and `on:passing` handlers (D-198) are told where their
 element is on the screen, worked out from its view's frame and those it is drawn in, less the scroll
 of each scroll view above it and the screen's: after each render, and after a scroll, since once a
 page has such a handler every scroll view tells its scroll, and each shell tells the screen's

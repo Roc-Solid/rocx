@@ -4364,6 +4364,19 @@ pub fn scrolled(node: NodeId, value: &str) {
     let mut parts = value.split(',').map(|part| part.trim().parse::<f32>().unwrap_or(0.0));
     let (top, left) = (parts.next().unwrap_or(0.0), parts.next().unwrap_or(0.0));
     SCROLLS.with(|scrolls| scrolls.borrow_mut().insert(node, (top, left)));
+    // Its `on:viewport`, if it was told of its box before: a scroll alone changes nothing the views
+    // come from, so no render follows that would say it.
+    VIEWPORTS.with(|viewports| {
+        let (told, news) = &mut *viewports.borrow_mut();
+        let Some(last) = told.get_mut(&node) else { return };
+        let Some(size) = last.splitn(3, ',').nth(2) else { return };
+        let said = format!("{},{},{size}", top.round(), left.round());
+        if *last != said {
+            last.clone_from(&said);
+            news.retain(|(other, _)| *other != node);
+            news.push((node, said));
+        }
+    });
 }
 
 /// What `on:viewport` handlers are to be told now (their element's scroll or size changed), taken.
@@ -5436,6 +5449,38 @@ mod tests {
             Some([0.0, 750.0, 400.0, 50.0]),
             "at the screen's bottom, not the page's"
         );
+    }
+
+    #[test]
+    fn a_scroll_alone_is_told_to_on_viewport() {
+        use Make::*;
+        let css = "body { margin: 0; } .row { display: flex; overflow-x: auto; } .card { flex: none; width: 1000px; height: 40px; }";
+        screen(
+            css,
+            vec![El("div", &[("class", "row")], vec![El("div", &[("class", "card")], vec![])])],
+        );
+        let row = SHOWN
+            .with(|shown| {
+                let shown = shown.borrow();
+                let views = &shown.as_ref().unwrap().views;
+                views
+                    .iter()
+                    .find(|(_, view)| view.kind == "scrollx")
+                    .and_then(|(id, _)| node_of(*id))
+            })
+            .expect("a row that scrolls across");
+        // Nothing listens: a scroll has no one to tell.
+        scrolled(row, "0,120");
+        assert_eq!(viewports(), vec![]);
+        // What a render told a listener last: only the scroll in it changes.
+        VIEWPORTS.with(|viewports| {
+            viewports.borrow_mut().0.insert(row, "0,0,400,40".into());
+        });
+        scrolled(row, "0,250.4");
+        scrolled(row, "0,300.4");
+        assert_eq!(viewports(), vec![(row, "0,300,400,40".to_string())], "the last place, once");
+        scrolled(row, "0,300.1");
+        assert_eq!(viewports(), vec![], "the same to the pixel");
     }
 
     /// The screen as the phone has it: what the ops sent so far made (the applier's model).
