@@ -25,11 +25,14 @@ val View.frame: Frame? get() = layoutParams as? Frame
  * may draw outside it, as CSS's does.
  */
 open class Box(context: Context) : ViewGroup(context) {
-    /** The corners its children are clipped to, when it clips (`style.clip`). */
+    /**
+     * Whether what it holds is clipped to its own corners (`style.clip`), as it draws ([dispatchDraw]).
+     * Never `clipChildren`, which clips each child to that child's box: what a child shows outside its
+     * own (a shadow, a card out of an egg) is cut by this box alone, as CSS has it.
+     */
     var clip = false
         set(value) {
             field = value
-            clipChildren = value
             invalidate()
         }
 

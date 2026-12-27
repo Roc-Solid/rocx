@@ -98,6 +98,8 @@ class CssPaint(private val density: Float) : Drawable() {
             // about half CSS's blur).
             val spread = s[3] * density
             val box = RectF(bounds.left - spread + s[0] * density, bounds.top - spread + s[1] * density, bounds.right + spread + s[0] * density, bounds.bottom + spread + s[1] * density)
+            // Shrunk to nothing by its spread, it is nothing.
+            if (box.width() <= 0f || box.height() <= 0f) return@let
             val radii = FloatArray(4) { max(0f, r[it] + spread) }
             shade.color = shadowColour
             val blur = s[2] * density / 2f

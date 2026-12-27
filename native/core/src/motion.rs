@@ -22,7 +22,7 @@
 //! spec's (phases, fill, iterations, direction) and the easing functions CSS Easing's (`cubic-bezier`
 //! solved as Chromium solves it, `steps` with its jumps, `linear()`'s points).
 
-use crate::values::{self, Argb};
+use crate::values::{self, Argb, time};
 use std::collections::HashMap;
 
 // ---- Easing ----
@@ -279,7 +279,7 @@ impl Fill {
     fn backwards(self) -> bool {
         matches!(self, Fill::Backwards | Fill::Both)
     }
-    fn forwards(self) -> bool {
+    pub fn forwards(self) -> bool {
         matches!(self, Fill::Forwards | Fill::Both)
     }
 }
@@ -368,15 +368,6 @@ impl Timing {
         let directed = if forwards { simple } else { 1.0 - simple };
         Some(self.easing.at(directed))
     }
-}
-
-/// A CSS time (`150ms`, `0.2s`), in ms.
-pub fn time(word: &str) -> Option<f64> {
-    let word = word.trim();
-    if let Some(ms) = word.strip_suffix("ms") {
-        return ms.trim().parse().ok();
-    }
-    word.strip_suffix('s').and_then(|s| s.trim().parse::<f64>().ok()).map(|s| s * 1000.0)
 }
 
 // ---- Looks ----

@@ -479,6 +479,11 @@ and what is parked, with why.
   match arm in markup that names what the arm binds (`Ok(made) if … made.id … =>`) warns
   `duplicate definition` in the generated code, a bug of rocx's: examples/notes' `just_made!` keeps
   its guard out of the markup.
+- **A component's name in an app reaches the packages (seen 2026-12-27):** a second type in one of an app's
+  component files that has the name of a package's component (`Notice :=` under the first type of
+  `components/Update.rocx`, in an app that mounts packages/admin's pages) fails the app's check at the
+  package's own `<Notice>`: `../admin/Notice is in scope, but it has no associated view!`. A bug of
+  rocx's; another name for the app's type gets past it.
 - **What the package examples' sweep left:** packages/auth's example's link and code
   pages read `?token=` and `?then=` once in their body (`SignInError.field(Router.location!…)`):
   `use_search_params!` where used. packages/stripe's account page goes down whole on a 502 from
@@ -568,7 +573,10 @@ and what is parked, with why.
 - **Where an Android app differs from the page in a browser** (seen on one app, 2026-12-27): a bar with
   `position: fixed; bottom: 0` stands on the keyboard and covers the field, where a browser leaves it under
   (the screen ends at the keyboard: `RocxActivity`'s insets); an empty date field shows nothing, where a
-  browser shows its format; an app opened at an address no route matches is blank, not the error page.
+  browser shows its format; an app opened at an address no route matches is blank, not the error page; one
+  opened with no connection stays blank, for good, when its root layout reads in its body (the read has no
+  answer; the app's own Kotlin half has to say so and offer to try again): the host could; an `<iframe>`
+  is an empty box, which an app's page half can put a web view in.
 - **What an update's CSS check doesn't see (D-275):** `rocx build --android --update` names the properties the
   oldest installed apps ignore, not a new value, selector or at-rule. `css::known` could list those too,
   once each is in a table as the properties are (`KNOWN`).

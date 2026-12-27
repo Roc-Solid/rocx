@@ -103,7 +103,7 @@ pub struct View {
     /// Its `order` in a flex or grid box.
     pub order: i32,
     /// It makes a stacking context (positioned with a `z-index`, fixed, sticky, translucent,
-    /// transformed): what is positioned in it is drawn in it, over its in-flow content.
+    /// transformed, or animated to be either): what is positioned in it is drawn in it, over its in-flow content.
     pub stacking: bool,
     /// For an absolutely positioned view drawn in a stacking context above its containing block:
     /// that containing block (its frame is Taffy's in it, moved into where it is drawn).
@@ -2537,6 +2537,14 @@ impl<'a> Projection<'a> {
                 moves.glide = Some(pace(spec, Fill::Backwards));
             }
         }
+        // What an animation that holds (or never ends) fades or moves is a stacking context, whatever
+        // its own style says: a positioned part of it fades and moves with it.
+        view.stacking |= moves.animations.iter().any(|animation| {
+            (animation.timing.fill.forwards() || animation.timing.iterations.is_infinite())
+                && animation.frames.iter().any(|(_, _, pose)| {
+                    pose.transform.is_some() || pose.looks.contains_key("style.opacity")
+                })
+        });
         if moves != Moves::default() {
             view.motion = Some(Box::new(moves));
         }
@@ -5098,6 +5106,45 @@ mod tests {
     }
 
     #[test]
+    fn what_an_animation_holds_moves_with_all_it_has() {
+        use Make::*;
+        // The shell fades and stays gone: the drawing placed in it is drawn in it, not beside it.
+        let css = "body { margin: 0; } .egg { position: relative; z-index: 1; width: 80px; height: 100px; } .shell { position: absolute; inset: 0; animation: gone 1s linear both; } .still { position: absolute; inset: 0; animation: gone 1s linear; } .drawn { position: absolute; inset: 0; } @keyframes gone { to { opacity: 0; } }";
+        let views = screen(
+            css,
+            vec![El(
+                "div",
+                &[("class", "egg")],
+                vec![
+                    El(
+                        "div",
+                        &[("class", "shell")],
+                        vec![El("p", &[("class", "drawn")], vec![Text("shell")])],
+                    ),
+                    El(
+                        "div",
+                        &[("class", "still")],
+                        vec![El("p", &[("class", "drawn")], vec![Text("still")])],
+                    ),
+                ],
+            )],
+        );
+        let holder = |text: &str| {
+            let (drawn, _) = find(&views, "text", text);
+            views.iter().find(|(_, view)| view.children.contains(&drawn)).map(|(id, _)| *id)
+        };
+        let id = |class: &str| {
+            native_id(engine::with(|engine| {
+                (0..engine.dom.nodes.len())
+                    .find(|&node| engine.dom.attr(node, "class") == Some(class))
+                    .unwrap()
+            }))
+        };
+        assert_eq!(holder("shell"), Some(id("shell")));
+        assert_eq!(holder("still"), Some(id("egg")), "one that ends as it was is none, once over");
+    }
+
+    #[test]
     fn a_menu_is_drawn_in_its_stacking_context_over_what_follows() {
         use Make::*;
         let css = "body { margin: 0; } header { position: sticky; top: 0; z-index: 10; } details { position: relative; } .menu { position: absolute; top: 30px; left: 8px; width: 100px; } nav { height: 20px; }";
@@ -5311,6 +5358,44 @@ mod tests {
             "the toast back to its own once over: {pulse:?}"
         );
         assert!(moving(), "the pulse goes on");
+    }
+
+    #[test]
+    fn an_animation_waits_as_long_as_calc_says() {
+        use Make::*;
+        // A delay after another's: what an element's custom property says, and its own on top.
+        let css = "body { margin: 0; } .egg { --delay: 0.5s; } .shell { display: block; width: 10px; height: 10px; animation: gone 0.01s linear both; animation-delay: calc(var(--delay) + 1.5s); } .light { display: block; width: 10px; height: 10px; animation: gone calc(0.1s * 2) linear calc(0.5s - 100ms) both; } @keyframes gone { from { opacity: 1; } to { opacity: 0; } }";
+        screen(
+            css,
+            vec![El(
+                "div",
+                &[("class", "egg")],
+                vec![
+                    El("span", &[("class", "shell")], vec![]),
+                    El("span", &[("class", "light")], vec![]),
+                ],
+            )],
+        );
+        let id = |class: &str| {
+            native_id(engine::with(|engine| {
+                (0..engine.dom.nodes.len())
+                    .find(|&node| engine.dom.attr(node, "class") == Some(class))
+                    .unwrap()
+            }))
+        };
+        let (shell, light) = (id("shell"), id("light"));
+        let opacity = |ops: &[String], id: u64| {
+            ops.iter().any(|op| op.starts_with(&format!("set {id} style.opacity=")))
+        };
+        tick_at(0.0);
+        let before = tick_at(390.0);
+        assert!(!opacity(&before, shell) && !opacity(&before, light), "{before:?}");
+        let half = tick_at(500.0);
+        assert!(half.contains(&format!("set {light} style.opacity=\"0.5\"")), "{half:?}");
+        assert!(!opacity(&half, shell), "{half:?}");
+        assert!(moving(), "the shell's is still to come");
+        let over = tick_at(2100.0);
+        assert!(over.contains(&format!("set {shell} style.opacity=\"0\"")), "{over:?}");
     }
 
     #[test]

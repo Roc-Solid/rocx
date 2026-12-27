@@ -153,7 +153,7 @@ pub fn length(value: &str, ctx: Ctx) -> Option<Length> {
         | "-webkit-fill-available" => return Some(Length::Keyword(lower)),
         _ => {}
     }
-    let mut parser = Parser { tokens: tokens(&lower), at: 0, ctx };
+    let mut parser = Parser { tokens: tokens(&lower), at: 0, ctx, unit: unit_px };
     let calc = parser.sum()?;
     if parser.at != parser.tokens.len() {
         return None;
@@ -179,8 +179,12 @@ pub fn number(value: &str) -> Option<f32> {
     if let Ok(number) = value.parse::<f32>() {
         return Some(number);
     }
-    let mut parser =
-        Parser { tokens: tokens(&value.to_ascii_lowercase()), at: 0, ctx: Ctx::default() };
+    let mut parser = Parser {
+        tokens: tokens(&value.to_ascii_lowercase()),
+        at: 0,
+        ctx: Ctx::default(),
+        unit: unit_px,
+    };
     match parser.sum()? {
         Calc::Number(number) if parser.at == parser.tokens.len() => Some(number),
         calc if parser.at == parser.tokens.len()
@@ -189,6 +193,32 @@ pub fn number(value: &str) -> Option<f32> {
         {
             Some(calc.eval(0.0))
         }
+        _ => None,
+    }
+}
+
+/// A time in ms (`150ms`, `0.2s`, `calc(var(--delay) + 1.5s)` once its properties are in).
+pub fn time(value: &str) -> Option<f64> {
+    let value = value.trim().to_ascii_lowercase();
+    let plain =
+        |suffix: &str| value.strip_suffix(suffix).and_then(|n| n.trim().parse::<f64>().ok());
+    if let Some(ms) = plain("ms").or_else(|| plain("s").map(|s| s * 1000.0)) {
+        return Some(ms);
+    }
+    let mut parser = Parser { tokens: tokens(&value), at: 0, ctx: Ctx::default(), unit: unit_ms };
+    match parser.sum()? {
+        Calc::Number(_) => None,
+        calc if parser.at == parser.tokens.len() && !calc.has_percent() => {
+            Some(f64::from(calc.eval(0.0)))
+        }
+        _ => None,
+    }
+}
+
+fn unit_ms(n: f32, unit: &str, _: Ctx) -> Option<f32> {
+    match unit {
+        "ms" => Some(n),
+        "s" => Some(n * 1000.0),
         _ => None,
     }
 }
@@ -292,6 +322,8 @@ struct Parser {
     tokens: Vec<Token>,
     at: usize,
     ctx: Ctx,
+    /// What a number with a unit comes to: px (`unit_px`), or a time's ms (`unit_ms`).
+    unit: fn(f32, &str, Ctx) -> Option<f32>,
 }
 
 impl Parser {
@@ -334,7 +366,7 @@ impl Parser {
             Token::Number(n, unit) => Some(match unit.as_str() {
                 "" => Calc::Number(n),
                 "%" => Calc::Percent(n),
-                unit => Calc::Px(unit_px(n, unit, self.ctx)?),
+                unit => Calc::Px((self.unit)(n, unit, self.ctx)?),
             }),
             Token::Open(name) => {
                 let mut args = vec![self.sum()?];
@@ -1135,8 +1167,11 @@ pub fn transform(
         );
     }
     if let Some(rotate) = rotate.filter(|r| *r != "none") {
-        out.rotate +=
-            angle(split(rotate, None).last().map(String::as_str).unwrap_or("")).unwrap_or(0.0);
+        // About another axis than the screen's (`x 32deg`), a view is as it was: a phone draws flat.
+        let words = split(rotate, None);
+        if !words.iter().any(|word| matches!(word.to_ascii_lowercase().as_str(), "x" | "y")) {
+            out.rotate += angle(words.last().map(String::as_str).unwrap_or("")).unwrap_or(0.0);
+        }
     }
     if let Some(scale) = scale.filter(|s| *s != "none") {
         let parts: Vec<f32> =
@@ -1183,6 +1218,19 @@ fn scale_number(text: &str) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_a_time_or_a_sum_of_them() {
+        assert_eq!(time("150ms"), Some(150.0));
+        assert_eq!(time(" 0.2S "), Some(200.0));
+        assert_eq!(time("calc(0.5s + 150ms)"), Some(650.0));
+        assert_eq!(time("calc(calc(0.5s - 0.25s) + 1.5s * 2)"), Some(3250.0));
+        assert_eq!(time("0"), None, "a time has a unit");
+        assert_eq!(time("calc(2 * 3)"), None);
+        assert_eq!(time("calc(1s + 4px)"), None);
+        assert_eq!(time("ease-out"), None);
+        assert_eq!(time("cubic-bezier(0.2, 0.9, 0.3, 1)"), None);
+    }
 
     #[test]
     fn lengths_resolve() {
@@ -1265,6 +1313,8 @@ mod tests {
         );
         assert_eq!(t.resolve(200.0, 100.0), [-100.0, 4.0, 1.04, 1.04, 45.0]);
         assert!(transform(Some("none"), None, None, None, ctx).is_identity());
+        assert_eq!(transform(None, None, None, Some("z 30deg"), ctx).rotate, 30.0);
+        assert!(transform(None, None, None, Some("x 32deg"), ctx).is_identity());
         assert_eq!(
             transform(None, Some("10px 20px"), Some("2"), None, ctx).resolve(0.0, 0.0),
             [10.0, 20.0, 2.0, 2.0, 0.0]

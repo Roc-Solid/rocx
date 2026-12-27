@@ -115,7 +115,7 @@ object Touches {
         // Cut off by a box above it that clips (a scroll view, `overflow: hidden`).
         var parent = view.parent
         while (parent is ViewGroup) {
-            if (parent.clipChildren && !inside(parent, x, y)) return null
+            if ((if (parent is Box) parent.clip else parent.clipChildren) && !inside(parent, x, y)) return null
             parent = parent.parent
         }
         return view

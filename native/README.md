@@ -908,7 +908,10 @@ motion.rs`) and drawn by the applier, with no Roc running for a frame (but `on_f
   once it is laid out; each keyframe's segment eased by its own `animation-timing-function` or the
   animation's; `infinite`, `alternate`, `forwards`, `paused`. What moves: opacity, transforms
   (`transform`, `translate`, `scale`, `rotate`), background and text colours, borders, shadows (a
-  `pulse` growing a transparent ring too). `animationend` is told to the element's handlers.
+  `pulse` growing a transparent ring too). A time may be a `calc()` (`calc(var(--delay) + 1.5s)`).
+  An element whose animation of its opacity or a transform holds (`forwards`, `both`) or never ends is
+  a stacking context, so what is positioned in it fades and moves with it. A turn about `x` or `y` is
+  ignored: there is no third dimension. `animationend` is told to the element's handlers.
 - **CSS transitions**: of the same, and of a box's size and place (`width`, `height`, insets) when its
   style changed them: the view's frame moves (`MOVE`), what it pushes around it goes to its place at
   once (a browser lays the page out each frame). A transition starts from what is shown (one
@@ -1162,8 +1165,9 @@ scroll in dp, as its views are measured.
 **Paint** (Kotlin's `CssPaint`, every view's background): a colour, gradient layers (linear with an
 angle or a side, radial with its centre and size, conic), borders per side (width, colour; dashed and
 dotted), radii per corner (px or a percentage), the first outer `box-shadow` (a blurred shadow
-around the box), an inset one drawn as a ring inside it (`inset 0 0 0 2px`), `outline` (with its
-offset; `:focus-visible`'s), `opacity`, `visibility`, `overflow` clipping to the corners,
+around the box; none once its spread shrinks it to nothing), an inset one drawn as a ring inside it (`inset 0 0 0 2px`), `outline` (with its
+offset; `:focus-visible`'s), `opacity`, `visibility`, `overflow` clipping to the corners (the box's own
+alone: what a child draws outside its own box, a shadow say, is cut only there),
 `transform` (translate, scale and rotate, percentages of the box, about `transform-origin`, as the
 view's properties), `z-index` (siblings drawn in its order, positioned ones over the rest),
 `clip-path: inset(50%)` (a visually hidden element's) as nothing. The canvas: the `html`'s
