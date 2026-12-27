@@ -375,7 +375,7 @@ MultiLineChart := [].{
 			width: 100%;
 			height: auto;
 			overflow: visible;
-			font: 12px/1 var(--chart-font, inherit);
+			font: var(--chart-font-size, 12px)/1 var(--chart-font, inherit);
 		}
 
 		.ticks line {

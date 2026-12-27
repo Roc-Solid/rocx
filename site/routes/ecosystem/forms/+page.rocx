@@ -441,6 +441,7 @@ view! = |_|
 						<tr><td><code>live.show_all!()</code>, <code>live.fields!()</code></td><td>every field's issues show from now on, as after a send; what is typed, as the form would post it</td></tr>
 						<tr><td><code>live.issues!(name)</code>, <code>invalid!(name)</code></td><td>the issues to show at a field now, and whether it has any (for <code>aria-invalid</code>)</td></tr>
 						<tr><td><code>live.all_issues!()</code>, <code>sent!()</code>, <code>pending!()</code></td><td>every issue to show (the form's own first); whether it was sent; whether it is on its way</td></tr>
+						<tr><td><code>live.saying(say!)</code></td><td>the same form, its issues said as <code>say!</code> says them: in the reader's language, with packages/intl. The fields and the summary follow</td></tr>
 						<tr><td><code>live.attributes(name)</code>, <code>LiveForm.field_id(name)</code></td><td>a field's constraint attributes; its input's <code>id</code> (<code>field-email</code>)</td></tr>
 					</tbody>
 				</table>

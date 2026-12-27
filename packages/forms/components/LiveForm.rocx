@@ -62,6 +62,7 @@ LiveForm := {
 	pending : () => Bool,
 	accepted : () => Bool,
 	reset : () => {},
+	say : Issues.Issue => Str,
 }.{
 
 	## The live form for `form`, which posts to `endpoint`, empty. Call it in a component, as a
@@ -153,6 +154,7 @@ LiveForm := {
 					submission.clear!()
 				}
 			},
+			say: |issue| issue.message,
 		}
 	}
 
@@ -193,8 +195,17 @@ LiveForm := {
 				set_sent!(Bool.False)
 				set_edited!([])
 			},
+			say: |issue| issue.message,
 		}
 	}
+
+	## The live form with its issues said as `say!` says them, instead of in their own English: in
+	## the reader's language, with packages/intl. Every field and summary that shows the form's
+	## issues says them so, the endpoint's too, and a language signal `say!` reads is followed.
+	##
+	##     live = LiveForm.of!(Signup.form, Api.post_signup({})).saying(|issue| intl!().issue(Issues.key(issue.code), Issues.params(issue.code)))
+	saying : LiveForm, (Issues.Issue => Str) -> LiveForm
+	saying = |live, say!| { ..live, say: say! }
 
 	## What a form posting to `action` starts with: what was typed in a plain post the endpoint
 	## refused (the flash), its secrets left out to be typed again, and sent, so its issues show; or,
@@ -346,7 +357,12 @@ LiveForm := {
 		server = if (edited!().contains(field)) [] else Issues.under(refused!(), name)
 		shown = was_sent!() or left!().contains(field)
 		browser = if (shown) Issues.under(check(typed!()), name) else []
-		server.concat(browser.drop_if(|issue| server.any(|said| said.field == issue.field and said.code == issue.code)))
+		say! = live.say
+		var $said = []
+		for issue in server.concat(browser.drop_if(|issue| server.any(|said| said.field == issue.field and said.code == issue.code))) {
+			$said = $said.append({ ..issue, message: say!(issue) })
+		}
+		$said
 	}
 
 	## Whether the field `name` has issues to show: what its `aria-invalid` says.

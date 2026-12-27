@@ -22,7 +22,11 @@ import tools.JsonValue
 ## It writes a record back as its fields, too (`write`): what a browser would post for it, which
 ## reading gives back as the record. So a checked endpoint's typed arg (`send!`, `use_action!`) goes
 ## to the server as a form's fields, read there as any form is.
-Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.Unwritten), fields : List(Field), at : Str }.{
+#
+# Its functions are boxed. A form made of others holds theirs, so a record of a dozen fields would be
+# kilobytes, which every closure that holds the form (a `LiveForm`'s) copies, and with it every piece
+# of markup in the app: in a page's wasm a node is as big as the biggest closure in any.
+Form(a) := { read : Box(Posted -> Parsed(a)), written : Box(Writing -> Try(Written, Form.Unwritten)), fields : List(Field), at : Str }.{
 
 	## What a browser posts: each field's name and value, in order, a name once for each value
 	## (a list's, a group of checkboxes'), as `Server.form_fields` reads a form's body.
@@ -43,20 +47,24 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	## issues of each are kept.
 	map2 : Form(x), Form(y), (x, y -> z) -> Form(z)
 	map2 = |first, second, combine| {
-		read_first = first.read
-		read_second = second.read
+		read_first = Box.unbox(first.read)
+		read_second = Box.unbox(second.read)
+		write_first = Box.unbox(first.written)
+		write_second = Box.unbox(second.written)
 		{
-			read: |posted| {
-				one = read_first(posted)
-				two = read_second(posted)
-				value =
-					match (one.value, two.value) {
-						(Ok(x), Ok(y)) => Ok(combine(x, y))
-						_ => Err(Unread)
-					}
-				{ value, issues: one.issues.concat(two.issues) }
-			},
-			written: |writing| record_written(first.written, second.written, first.fields.concat(second.fields), writing),
+			read: Box.box(
+				|posted| {
+					one = read_first(posted)
+					two = read_second(posted)
+					value =
+						match (one.value, two.value) {
+							(Ok(x), Ok(y)) => Ok(combine(x, y))
+							_ => Err(Unread)
+						}
+					{ value, issues: one.issues.concat(two.issues) }
+				},
+			),
+			written: Box.box(|writing| record_written(write_first, write_second, first.fields.concat(second.fields), writing)),
 			fields: first.fields.concat(second.fields),
 			at: "",
 		}
@@ -72,7 +80,7 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 				Ok(json) => [json]
 				Err(Unwritable) => []
 			}
-		{ read: |_| { value: Ok(value), issues: [] }, written: |_| Ok({ fields: [], claimed: [], constants: held }), fields: [], at: "" }
+		{ read: Box.box(|_| { value: Ok(value), issues: [] }), written: Box.box(|_| Ok({ fields: [], claimed: [], constants: held })), fields: [], at: "" }
 	}
 
 	## The field posted as `name`, read as `value` says: its first value, or `""` when there is
@@ -82,15 +90,19 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 		read_value = value.reader()
 		write_value = value.writer()
 		{
-			read: |posted| {
-				got = read_value(first_of(posted, name))
-				{ value: got.value, issues: got.codes.map(|code| Issues.at_field(name, code)) }
-			},
-			written: |writing|
-				match given(writing, name) {
-					Ok(found) => text_written(write_value, name, found.value).map_ok(|said| field_written(name, found.member, [said]))
-					Err(Absent) => Err(NoValueFor(name))
+			read: Box.box(
+				|posted| {
+					got = read_value(first_of(posted, name))
+					{ value: got.value, issues: got.codes.map(|code| Issues.at_field(name, code)) }
 				},
+			),
+			written: Box.box(
+				|writing|
+					match given(writing, name) {
+						Ok(found) => text_written(write_value, name, found.value).map_ok(|said| field_written(name, found.member, [said]))
+						Err(Absent) => Err(NoValueFor(name))
+					},
+			),
 			fields: [{ name, attributes: value.attributes(), schema: value.schema(), required: value.is_required(), many: Bool.False }],
 			at: name,
 		}
@@ -103,22 +115,26 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 		read_value = value.reader()
 		write_value = value.writer()
 		{
-			read: |posted| {
-				raw = first_of(posted, name)
-				if raw.trim().is_empty() {
-					{ value: Ok(Err(Missing)), issues: [] }
-				} else {
-					got = read_value(raw)
-					{ value: got.value.map_ok(|read| Ok(read)), issues: got.codes.map(|code| Issues.at_field(name, code)) }
-				}
-			},
-			# `Err(Missing)` is a field JSON leaves out, and posts nothing, as an empty field reads.
-			written: |writing|
-				match given(writing, name) {
-					Ok({ value: Null, member }) => Ok(field_written(name, member, []))
-					Err(Absent) => Ok(field_written(name, name, []))
-					Ok(found) => text_written(write_value, name, found.value).map_ok(|said| field_written(name, found.member, [said]))
+			read: Box.box(
+				|posted| {
+					raw = first_of(posted, name)
+					if raw.trim().is_empty() {
+						{ value: Ok(Err(Missing)), issues: [] }
+					} else {
+						got = read_value(raw)
+						{ value: got.value.map_ok(|read| Ok(read)), issues: got.codes.map(|code| Issues.at_field(name, code)) }
+					}
 				},
+			),
+			# `Err(Missing)` is a field JSON leaves out, and posts nothing, as an empty field reads.
+			written: Box.box(
+				|writing|
+					match given(writing, name) {
+						Ok({ value: Null, member }) => Ok(field_written(name, member, []))
+						Err(Absent) => Ok(field_written(name, name, []))
+						Ok(found) => text_written(write_value, name, found.value).map_ok(|said| field_written(name, found.member, [said]))
+					},
+			),
 			fields: [{ name, attributes: { ..value.attributes(), required: Bool.False }, schema: value.schema(), required: Bool.False, many: Bool.False }],
 			at: name,
 		}
@@ -139,49 +155,53 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 			},
 		)
 		{
-			read: |posted| {
-				raws = posted.keep_if(|each| each.name == name).map(|each| each.value)
-				var $items = []
-				var $issues = []
-				var $readable = Bool.True
-				var $index = 0.U64
-				for raw in raws {
-					if !raw.trim().is_empty() {
-						got = read_value(raw)
-						$issues = $issues.concat(got.codes.map(|code| Issues.at_field("${name}[${$index.to_str()}]", code)))
-						match got.value {
-							Ok(item) => {
-								$items = $items.append(item)
-							}
-							Err(Unread) => {
-								$readable = Bool.False
+			read: Box.box(
+				|posted| {
+					raws = posted.keep_if(|each| each.name == name).map(|each| each.value)
+					var $items = []
+					var $issues = []
+					var $readable = Bool.True
+					var $index = 0.U64
+					for raw in raws {
+						if !raw.trim().is_empty() {
+							got = read_value(raw)
+							$issues = $issues.concat(got.codes.map(|code| Issues.at_field("${name}[${$index.to_str()}]", code)))
+							match got.value {
+								Ok(item) => {
+									$items = $items.append(item)
+								}
+								Err(Unread) => {
+									$readable = Bool.False
+								}
 							}
 						}
+						$index = $index + 1
 					}
-					$index = $index + 1
-				}
-				count = $items.len()
-				counted = checks.keep_oks(
-					|rule|
-						match rule {
-							MinItems(min) => if (count < min) Ok(Issues.at_field(name, TooFew(min))) else Err(Fine)
-							MaxItems(max) => if (count > max) Ok(Issues.at_field(name, TooMany(max))) else Err(Fine)
-						},
-				)
-				{ value: if ($readable) Ok($items) else Err(Unread), issues: $issues.concat(counted) }
-			},
-			written: |writing|
-				match given(writing, name) {
-					Ok({ value: Array(items), member }) => {
-						var $texts = []
-						for item in items {
-							$texts = $texts.append(text_written(write_value, name, item)?)
-						}
-						Ok(field_written(name, member, $texts))
-					}
-					Ok(_) => Err(NotItsType(name))
-					Err(Absent) => Err(NoValueFor(name))
+					count = $items.len()
+					counted = checks.keep_oks(
+						|rule|
+							match rule {
+								MinItems(min) => if (count < min) Ok(Issues.at_field(name, TooFew(min))) else Err(Fine)
+								MaxItems(max) => if (count > max) Ok(Issues.at_field(name, TooMany(max))) else Err(Fine)
+							},
+					)
+					{ value: if ($readable) Ok($items) else Err(Unread), issues: $issues.concat(counted) }
 				},
+			),
+			written: Box.box(
+				|writing|
+					match given(writing, name) {
+						Ok({ value: Array(items), member }) => {
+							var $texts = []
+							for item in items {
+								$texts = $texts.append(text_written(write_value, name, item)?)
+							}
+							Ok(field_written(name, member, $texts))
+						}
+						Ok(_) => Err(NotItsType(name))
+						Err(Absent) => Err(NoValueFor(name))
+					},
+			),
 			fields: [
 				{
 					name,
@@ -230,15 +250,17 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	##     ({ password: …, confirm: … }.Form).check_at("confirm", |p| p.password == p.confirm, NotSame("password"))
 	check_at : Form(a), Str, (a -> Bool), Issues.Code -> Form(a)
 	check_at = |form, field_name, ok, code| {
-		read_form = form.read
+		read_form = Box.unbox(form.read)
 		{
-			read: |posted| {
-				got = read_form(posted)
-				match got.value {
-					Ok(read) => if (ok(read)) got else { ..got, issues: got.issues.append(Issues.at_field(field_name, code)) }
-					Err(Unread) => got
-				}
-			},
+			read: Box.box(
+				|posted| {
+					got = read_form(posted)
+					match got.value {
+						Ok(read) => if (ok(read)) got else { ..got, issues: got.issues.append(Issues.at_field(field_name, code)) }
+						Err(Unread) => got
+					}
+				},
+			),
 			written: form.written,
 			fields: form.fields,
 			at: form.at,
@@ -249,14 +271,16 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	## `Err(OneWay(…))`).
 	map : Form(a), (a -> b) -> Form(b)
 	map = |form, change| {
-		read_form = form.read
+		read_form = Box.unbox(form.read)
 		at = form.at
 		{
-			read: |posted| {
-				got = read_form(posted)
-				{ value: got.value.map_ok(change), issues: got.issues }
-			},
-			written: |_| Err(OneWay(at)),
+			read: Box.box(
+				|posted| {
+					got = read_form(posted)
+					{ value: got.value.map_ok(change), issues: got.issues }
+				},
+			),
+			written: Box.box(|_| Err(OneWay(at))),
 			fields: form.fields,
 			at: form.at,
 		}
@@ -266,25 +290,27 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	## written.
 	try_map : Form(a), (a -> Try(b, Issues.Code)) -> Form(b)
 	try_map = |form, change| {
-		read_form = form.read
+		read_form = Box.unbox(form.read)
 		at = form.at
 		{
-			read: |posted| {
-				got = read_form(posted)
-				match got.value {
-					Ok(read) =>
-						if got.issues.is_empty() {
-							match change(read) {
-								Ok(changed) => { value: Ok(changed), issues: [] }
-								Err(code) => { value: Err(Unread), issues: [Issues.at_field(at, code)] }
+			read: Box.box(
+				|posted| {
+					got = read_form(posted)
+					match got.value {
+						Ok(read) =>
+							if got.issues.is_empty() {
+								match change(read) {
+									Ok(changed) => { value: Ok(changed), issues: [] }
+									Err(code) => { value: Err(Unread), issues: [Issues.at_field(at, code)] }
+								}
+							} else {
+								{ value: Err(Unread), issues: got.issues }
 							}
-						} else {
-							{ value: Err(Unread), issues: got.issues }
-						}
-					Err(Unread) => { value: Err(Unread), issues: got.issues }
-				}
-			},
-			written: |_| Err(OneWay(at)),
+						Err(Unread) => { value: Err(Unread), issues: got.issues }
+					}
+				},
+			),
+			written: Box.box(|_| Err(OneWay(at))),
 			fields: form.fields,
 			at,
 		}
@@ -294,12 +320,14 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	## `Form.text("zip", [Matches("\\d{5}")]).message("Enter five digits")`.
 	message : Form(a), Str -> Form(a)
 	message = |form, said| {
-		read_form = form.read
+		read_form = Box.unbox(form.read)
 		{
-			read: |posted| {
-				got = read_form(posted)
-				{ ..got, issues: got.issues.map(|issue| { ..issue, message: said }) }
-			},
+			read: Box.box(
+				|posted| {
+					got = read_form(posted)
+					{ ..got, issues: got.issues.map(|issue| { ..issue, message: said }) }
+				},
+			),
 			written: form.written,
 			fields: form.fields,
 			at: form.at,
@@ -309,7 +337,7 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	## Reads what was posted: the record, or every issue, each at its field.
 	parse : Form(a), Form.Posted -> Try(a, List(Issues.Issue))
 	parse = |form, posted| {
-		read_form = form.read
+		read_form = Box.unbox(form.read)
 		got = read_form(posted)
 		match got.value {
 			Ok(read) => if (got.issues.is_empty()) Ok(read) else Err(got.issues)
@@ -338,7 +366,7 @@ Form(a) := { read : Posted -> Parsed(a), written : Writing -> Try(Written, Form.
 	## the server as this form's fields (D-249).
 	write : Form(a), a -> Try(Form.Posted, Form.Unwritten) where [a.Json.Encodable(e)]
 	write = |form, value| {
-		written = form.written
+		written = Box.unbox(form.written)
 		match JsonValue.encode(value) {
 			Ok(json) => written(Whole(json)).map_ok(|done| done.fields)
 			Err(Unwritable) => Err(NotItsType(form.at))

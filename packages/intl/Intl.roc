@@ -22,11 +22,11 @@ import Catalog
 ##
 ## The server and the browser run the same Roc on the same data, so a page renders the same text
 ## in both, and hydrates without a difference.
-Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
+Intl := [Held(Box({ data : Locales.Data, catalog : Catalog, offset : I64 }))].{
 
 	## Formatting for one locale's data (`Locales.pl`), with no messages, in UTC.
 	new : Locales.Data -> Intl
-	new = |data| { data, catalog: Catalog.empty(data.tag), offset: 0 }
+	new = |data| Held(Box.box({ data, catalog: Catalog.empty(data.tag), offset: 0 }))
 
 	## Formatting for the supported locale closest to what is wanted (`Locale.best`): `pl-PL` takes
 	## `pl`, `en-US` takes `en-GB` when there is no `en`. The first supported locale is the default;
@@ -51,113 +51,121 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 
 	## The app's messages, translated: `t` looks keys up in it.
 	with_catalog : Intl, Catalog -> Intl
-	with_catalog = |intl, messages| { ..intl, catalog: messages }
+	with_catalog = |intl, messages| Held(Box.box({ ..held(intl), catalog: messages }))
 
 	## Dates and times `offset_minutes` east of UTC (60 for Central European winter time, -300 for
 	## New York's). The default is UTC. A fixed offset: summer time isn't followed (see the docs
 	## site's Intl page, https://roc-solid.github.io/ecosystem/intl#differences).
 	in_offset : Intl, I64 -> Intl
-	in_offset = |intl, offset_minutes| { ..intl, offset: offset_minutes }
+	in_offset = |intl, offset_minutes| Held(Box.box({ ..held(intl), offset: offset_minutes }))
 
 	## The locale: `pl`.
 	locale : Intl -> Locale
-	locale = |intl| Locale.of(intl.data.tag)
+	locale = |intl| Locale.of(held(intl).data.tag)
 
 	## Its tag, for `<html lang>`: `"pl"`.
 	tag : Intl -> Str
-	tag = |intl| intl.data.tag
+	tag = |intl| held(intl).data.tag
 
 	## Its name in its own language, for a language picker: `"polski"`, `"Deutsch"`, `"日本語"`.
 	name : Intl -> Str
-	name = |intl| intl.data.name
+	name = |intl| held(intl).data.name
 
 	## `"rtl"` for a language written from right to left (Arabic), else `"ltr"`: for `<html dir>`.
 	direction : Intl -> Str
-	direction = |intl| Locale.of(intl.data.tag).direction()
+	direction = |intl| Locale.of(held(intl).data.tag).direction()
 
 	## The messages `t` looks keys up in (an empty catalog until `with_catalog`).
 	catalog : Intl -> Catalog
-	catalog = |intl| intl.catalog
+	catalog = |intl| held(intl).catalog
 
 	## The plural category of a count: `intl.plural(3)` is `Few` in Polish.
 	plural : Intl, Dec -> Plural.Category
-	plural = |intl, count| (intl.data.cardinal)(Plural.of_dec(count))
+	plural = |intl, count| (held(intl).data.cardinal)(Plural.of_dec(count))
 
 	## The ordinal category of a rank: `intl.ordinal(2)` is `Two` in English ("2nd").
 	ordinal : Intl, Dec -> Plural.Category
-	ordinal = |intl, rank| (intl.data.ordinal)(Plural.of_dec(rank))
+	ordinal = |intl, rank| (held(intl).data.ordinal)(Plural.of_dec(rank))
 
 	## A number, to at most three fraction digits, grouped: `"1,234.5"`, `"1234,5"` (Polish
 	## groups from five digits), `"1.234,5"`.
 	number : Intl, Dec -> Str
-	number = |intl, x| NumberFormat.format(intl.data.number, x, NumberFormat.defaults)
+	number = |intl, x| NumberFormat.format(held(intl).data.number, x, NumberFormat.defaults)
 
 	## A number, rounded and padded as `options` say (`NumberFormat.Options`).
 	number_with : Intl, Dec, NumberFormat.Options -> Str
-	number_with = |intl, x, options| NumberFormat.format(intl.data.number, x, options)
+	number_with = |intl, x, options| NumberFormat.format(held(intl).data.number, x, options)
 
 	## A whole number: `intl.int(12345)` is `"12,345"`.
 	int : Intl, I64 -> Str
-	int = |intl, n| NumberFormat.format(intl.data.number, n.to_dec(), NumberFormat.defaults)
+	int = |intl, n| NumberFormat.format(held(intl).data.number, n.to_dec(), NumberFormat.defaults)
 
 	## Exactly `places` fraction digits: `intl.fixed(2.5, 2)` is `"2.50"`.
 	fixed : Intl, Dec, U64 -> Str
-	fixed = |intl, x, places| NumberFormat.format(intl.data.number, x, { min_fraction: places, max_fraction: places, grouping: Bool.True })
+	fixed = |intl, x, places| NumberFormat.format(held(intl).data.number, x, { min_fraction: places, max_fraction: places, grouping: Bool.True })
 
 	## A share as a percentage, to at most `places` fraction digits: 0.256 is `"25.6%"`, `"25,6%"`.
 	percent : Intl, Dec, U64 -> Str
-	percent = |intl, x, places| NumberFormat.percent(intl.data.number, x, places)
+	percent = |intl, x, places| NumberFormat.percent(held(intl).data.number, x, places)
 
 	## Short: `"1.2K"`, `"1,2 tys."`, `"1.2万"`.
 	compact : Intl, Dec -> Str
-	compact = |intl, x| NumberFormat.compact(intl.data.number, x)
+	compact = |intl, x| NumberFormat.compact(held(intl).data.number, x)
 
 	## Money in the currency `code` (`"EUR"`): `"€1,234.50"`, `"1234,50 €"`, `"￥1,235"`.
 	currency : Intl, Dec, Str -> Str
-	currency = |intl, amount, code| NumberFormat.currency(intl.data.number, amount, code)
+	currency = |intl, amount, code| NumberFormat.currency(held(intl).data.number, amount, code)
 
 	## The date of a moment (milliseconds since the epoch): Short `"11/21/26"`, Medium
 	## `"Nov 21, 2026"`, Long `"November 21, 2026"`, Full `"Saturday, November 21, 2026"`.
 	date : Intl, I64, DateFormat.Style -> Str
-	date = |intl, ms, style| DateFormat.date(intl.data.dates, DateFormat.fields(ms, intl.offset), style)
+	date = |intl, ms, style| DateFormat.date(held(intl).data.dates, DateFormat.fields(ms, held(intl).offset), style)
 
 	## The time of a moment: Short `"3:04 PM"` (`"15:04"`), Medium with seconds.
 	time : Intl, I64, [Short, Medium] -> Str
-	time = |intl, ms, style| DateFormat.time(intl.data.dates, DateFormat.fields(ms, intl.offset), style)
+	time = |intl, ms, style| DateFormat.time(held(intl).data.dates, DateFormat.fields(ms, held(intl).offset), style)
 
 	## Both, joined as the locale joins them: `"Nov 21, 2026, 3:04 PM"`.
 	date_time : Intl, I64, DateFormat.Style, [Short, Medium] -> Str
-	date_time = |intl, ms, date_style, time_style| DateFormat.date_time(intl.data.dates, DateFormat.fields(ms, intl.offset), date_style, time_style)
+	date_time = |intl, ms, date_style, time_style| DateFormat.date_time(held(intl).data.dates, DateFormat.fields(ms, held(intl).offset), date_style, time_style)
 
 	## A day on the calendar (no time, no zone): `intl.day(Date.ymd(2026, 11, 21), Long)`.
 	day : Intl, Date, DateFormat.Style -> Str
-	day = |intl, civil, style| DateFormat.date(intl.data.dates, DateFormat.of_date(civil), style)
+	day = |intl, civil, style| DateFormat.date(held(intl).data.dates, DateFormat.of_date(civil), style)
 
 	## A month of a year, as a calendar's heading: `"November 2026"`, `"listopad 2026"`.
 	month_year : Intl, Date -> Str
-	month_year = |intl, civil| DateFormat.month_year(intl.data.dates, DateFormat.of_date(civil))
+	month_year = |intl, civil| DateFormat.month_year(held(intl).data.dates, DateFormat.of_date(civil))
 
 	## A month's name standing alone, January being 1: `"listopad"`.
 	month_name : Intl, I64 -> Str
 	month_name = |intl, month| {
-		names = intl.data.dates
+		names = held(intl).data.dates
 		standalone = if (names.months_standalone.is_empty()) names.months else names.months_standalone
 		standalone.get((month - 1).to_u64_wrap()) ?? "?"
 	}
 
+	## A month's short name, January being 1: `"lis"` for 11, `"Nov"`.
+	month_short : Intl, I64 -> Str
+	month_short = |intl, month| held(intl).data.dates.months_short.get((month - 1).to_u64_wrap()) ?? "?"
+
 	## A weekday's name, Sunday being 0: `"sobota"` for 6.
 	weekday_name : Intl, I64 -> Str
-	weekday_name = |intl, weekday| intl.data.dates.weekdays.get(weekday.to_u64_wrap()) ?? "?"
+	weekday_name = |intl, weekday| held(intl).data.dates.weekdays.get(weekday.to_u64_wrap()) ?? "?"
+
+	## A weekday's short name, Sunday being 0: `"sob."` for 6. For a chart's axis or a calendar's head.
+	weekday_short : Intl, I64 -> Str
+	weekday_short = |intl, weekday| held(intl).data.dates.weekdays_short.get(weekday.to_u64_wrap()) ?? "?"
 
 	## `amount` of `unit` from now: `intl.relative(-3, Day)` is `"3 days ago"`, `"3 dni temu"`;
 	## `intl.relative(2, Hour)` is `"in 2 hours"`, `"za 2 godziny"`.
 	relative : Intl, I64, RelativeTime.Unit -> Str
-	relative = |intl, amount, unit| RelativeTime.format(intl.data.relative, intl.data.cardinal, intl.data.number, amount, unit)
+	relative = |intl, amount, unit| RelativeTime.format(held(intl).data.relative, held(intl).data.cardinal, held(intl).data.number, amount, unit)
 
 	## Days from today, in words where the locale has them: `"yesterday"`, `"today"`, `"tomorrow"`,
 	## else `"in 3 days"`.
 	relative_day : Intl, I64 -> Str
-	relative_day = |intl, days| RelativeTime.days(intl.data.relative, intl.data.cardinal, intl.data.number, days)
+	relative_day = |intl, days| RelativeTime.days(held(intl).data.relative, held(intl).data.cardinal, held(intl).data.number, days)
 
 	## How long before or after `now` a moment is, in the unit that suits it (`RelativeTime.between`):
 	## `"5 minutes ago"`, `"in 2 days"`, `"3 months ago"`. Both in milliseconds since the epoch.
@@ -170,22 +178,24 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 	## The catalog's message for `key`, in this locale (or what it falls back to, or the default),
 	## with `args` put in. A key no set has is shown as itself, so it is seen and fixed.
 	t : Intl, Str, List({ name : Str, value : Message.Arg }) -> Str
-	t = |intl, key, args|
-		match intl.catalog.find(Locale.of(intl.data.tag), key) {
-			Ok(message) => Message.format(message, intl.data, intl.offset, args)
+	t = |intl, key, args| {
+		{ data, catalog: messages, offset } = held(intl)
+		match messages.find(Locale.of(data.tag), key) {
+			Ok(message) => Message.format(message, data, offset, args)
 			Err(Missing) => key
 		}
+	}
 
 	## Whether this locale has its own words for `key` (not the default's).
 	translated : Intl, Str -> Bool
-	translated = |intl, key| intl.catalog.has_key(Locale.of(intl.data.tag), key)
+	translated = |intl, key| held(intl).catalog.has_key(Locale.of(held(intl).data.tag), key)
 
 	## An ICU message given here, not from the catalog: `intl.format("{n, plural, one {# day} other {# days}}", [{ name: "n", value: Int(2) }])`.
 	## One that can't be read is shown as written.
 	format : Intl, Str, List({ name : Str, value : Message.Arg }) -> Str
 	format = |intl, source, args|
 		match Message.parse(source) {
-			Ok(message) => Message.format(message, intl.data, intl.offset, args)
+			Ok(message) => Message.format(message, held(intl).data, held(intl).offset, args)
 			Err(_) => source
 		}
 
@@ -202,6 +212,11 @@ Intl := { data : Locales.Data, catalog : Catalog, offset : I64 }.{
 	issue : Intl, Str, List({ name : Str, value : Str }) -> Str
 	issue = |intl, key, params| Intl.error(intl, { code: key, args: params.map(|param| { name: param.name, value: Text(param.value) }) })
 }
+
+# What an `Intl` holds. It is boxed, for a locale's data is about 1.4 KB, and every closure of a component
+# that says a word holds the `Intl`: a pointer, instead of a copy.
+held : Intl -> { data : Locales.Data, catalog : Catalog, offset : I64 }
+held = |Held(boxed)| Box.unbox(boxed)
 
 # --- Tests: each locale against Node's Intl (ICU 78, CLDR 48) with the same inputs.
 
@@ -317,6 +332,8 @@ expect Intl.new(Locales.pl).month_year(Date.ymd(2026, 11, 1)) == "listopad 2026"
 expect Intl.new(Locales.pl).month_name(11) == "listopad"
 expect Intl.new(Locales.ru).month_name(11) == "ноябрь"
 expect Intl.new(Locales.de).weekday_name(6) == "Samstag"
+expect Intl.new(Locales.pl).month_short(11) == "lis"
+expect Intl.new(Locales.pl).weekday_short(6) == "sob."
 expect Intl.new(Locales.en).in_offset(-300).time(late, Short) == "10:04 AM"
 expect Intl.new(Locales.de).in_offset(600).date(late, Medium) == "22.11.2026"
 expect Intl.new(Locales.en).ago(late - 5 * 60000, late) == "5 minutes ago"

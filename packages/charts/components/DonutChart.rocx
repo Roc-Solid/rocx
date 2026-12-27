@@ -225,7 +225,7 @@ DonutChart := [].{
 			min-width: 200px;
 			height: auto;
 			overflow: visible;
-			font: 12px/1 var(--chart-font, inherit);
+			font: var(--chart-font-size, 12px)/1 var(--chart-font, inherit);
 		}
 
 		[data-slot="0"] {

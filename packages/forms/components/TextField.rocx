@@ -54,8 +54,11 @@ TextField := [].{
 	}
 
 	<style>
+		/* As narrow as its place: an input's own width (Gecko's of a number, above all) widens nothing. */
 		.field {
 			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			align-content: start;
 			gap: 0.25rem;
 			margin-block: 0 0.5rem;
 		}

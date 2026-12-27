@@ -203,7 +203,7 @@ BarChart := [].{
 			width: 100%;
 			height: auto;
 			overflow: visible;
-			font: 12px/1 var(--chart-font, inherit);
+			font: var(--chart-font-size, 12px)/1 var(--chart-font, inherit);
 			/* A finger goes along the bars; up and down, it still scrolls the page. */
 			touch-action: pan-y pinch-zoom;
 			-webkit-touch-callout: none;

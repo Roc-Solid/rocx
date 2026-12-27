@@ -528,7 +528,7 @@ view! = |_|
 						<tr><td><code>--chart-fill</code>, <code>--chart-stroke</code>, <code>--chart-stroke-width</code>, <code>--chart-outline</code></td><td>The marks' fill opacity (a stacked area chart's bands 0.3 unless set) and outline. With <code>--chart-outline: 1</code>, a slice or a part is outlined in its own colour instead of the surface's.</td></tr>
 						<tr><td><code>--chart-radius</code>, <code>--chart-dot</code>, <code>--chart-line-width</code>, <code>--chart-area</code></td><td>Bars' rounded corners, dots' radius, lines' width, and the shading under a line (0 for none).</td></tr>
 						<tr><td><code>--chart-grid</code>, <code>--chart-grid-dash</code>, <code>--chart-axis</code>, <code>--chart-muted</code></td><td>The grid and its dashes, the axis, and the text of ticks and labels.</td></tr>
-						<tr><td><code>--chart-surface</code>, <code>--chart-font</code>, <code>--chart-glow</code></td><td>The background behind the marks (it shows in the gaps between slices and parts), the font, and a <code>filter</code> on the marks (Neon's <code>drop-shadow</code>).</td></tr>
+						<tr><td><code>--chart-surface</code>, <code>--chart-font</code>, <code>--chart-font-size</code>, <code>--chart-glow</code></td><td>The background behind the marks (it shows in the gaps between slices and parts), the font, its size (12px of a chart 640 wide, which shrinks with it: a chart as wide as a phone wants about 20px), and a <code>filter</code> on the marks (Neon's <code>drop-shadow</code>).</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>

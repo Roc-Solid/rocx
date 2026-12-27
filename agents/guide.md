@@ -300,6 +300,7 @@ post! : { request : Server.Request, params : {}, context : Gate.Member, body : {
   kept by the endpoint, and the list's rows are keyed by it, so the server's row is the guessed one.
   A `LiveForm` shows its endpoint's issues at the fields; say what else went wrong (a 404, a 500, no
   answer) by its button, from `live.problem!()`.
+  In an app of several languages, `.saying(|issue| …)` on it says its issues in the reader's.
   A form with a `LiveForm` stays `LiveForm.of!(form, endpoint)`; its handler parses
   `live.fields!()`, sends, then `live.reset!()` (or `live.show_all!()` when it doesn't parse).
 
