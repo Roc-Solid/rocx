@@ -62,6 +62,14 @@ async function shoot(browser, base, app, file, path, { phone = false, client = n
 	}
 }
 
+/** What a scene sent, taken by the app: an address that moved or a refusal stops the script, where it
+ * would leave a picture with something missing. */
+async function taken(sending) {
+	const answer = await sending;
+	if (answer.status !== 200 && answer.status !== 303) throw new Error(`what a scene sent was answered ${answer.status}: ${answer.text.slice(0, 300)}`);
+	return answer;
+}
+
 /** Each app's scenes, as site/AppNotes.roc names them. */
 const scenes = {
 	async tasks(browser) {
@@ -69,7 +77,7 @@ const scenes = {
 		try {
 			const me = run.app.client();
 			await me.get("/me");
-			await me.post("/me", { person: "avery" });
+			await taken(me.post("/api/me", { person: "avery" }));
 			await shoot(browser, run.app.url, "tasks", "list", "/lists/1", { client: me });
 			await shoot(browser, run.app.url, "tasks", "lists", "/", { client: me, phone: true });
 			await shoot(browser, run.app.url, "tasks", "task", "/tasks/1", { client: me, phone: true });
@@ -94,7 +102,7 @@ const scenes = {
 		const run = await plain("pomodoro");
 		try {
 			const me = run.app.client();
-			for (const _ of [1, 2, 3]) await me.json("/api/sessions", { minutes: 25 });
+			for (const _ of [1, 2, 3]) await taken(me.json("/api/sessions", { minutes: 25 }));
 			await shoot(browser, run.app.url, "pomodoro", "timer", "/");
 			await shoot(browser, run.app.url, "pomodoro", "break", "/", {
 				phone: true,
@@ -179,7 +187,7 @@ const scenes = {
 			for (const name of ["Ada", "Bo", "Cyd", "Dee"]) {
 				const player = run.app.client();
 				await player.get("/");
-				await player.post("/join", { code, name });
+				await taken(player.post("/api/join", { code, name }));
 				streams.push(await follow(player, code, `${name}-tab`));
 			}
 			await shoot(browser, run.app.url, "quiz", "lobby", `/host/${code}`, { client: host, settle: 1000 });
@@ -245,7 +253,7 @@ const scenes = {
 				["Trip to the coast", "Trains leave at **8:12** and **9:40**. Book the cottage by Friday.", "Travel"],
 				["Bread", "75% water, 2% salt, an overnight rise in the fridge.", "Kitchen, recipes"],
 			];
-			for (const [title, body, tags] of notes) await ada.post("/new", { title, body, tags });
+			for (const [title, body, tags] of notes) await taken(ada.post("/api/new", { title, body, tags }));
 			await shoot(browser, run.app.url, "notes", "notes", "/", { client: ada });
 			const page = await ada.get("/");
 			const id = /href="\/notes\/(\d+)"/.exec(page.text)?.[1];
@@ -308,13 +316,13 @@ const scenes = {
 		const run = await plain("plate");
 		try {
 			const me = run.app.client();
-			const today = (await me.read("/")).today;
+			const today = (await me.read("/api")).today;
 			const day = (offset) => {
 				const date = new Date(`${today}T12:00:00Z`);
 				date.setUTCDate(date.getUTCDate() + offset);
 				return date.toISOString().slice(0, 10);
 			};
-			const food = async (words) => (await me.read(`/add?q=${encodeURIComponent(words)}`)).hits[0].id;
+			const food = async (words) => (await me.read(`/api/add?q=${encodeURIComponent(words)}`)).hits[0].id;
 			const foods = {
 				oats: await food("cereals oats regular quick not fortified dry"),
 				milk: await food("milk reduced fat fluid 2% milkfat vitamin"),
@@ -326,7 +334,7 @@ const scenes = {
 				yogurt: await food("yogurt greek plain nonfat"),
 				almonds: await food("nuts almonds"),
 			};
-			const log = (name, amount, unit, meal, on) => me.submit(`/foods/${foods[name]}`, { amount: String(amount), unit, meal, day: on });
+			const log = (name, amount, unit, meal, on) => taken(me.submit(`/api/foods/${foods[name]}`, { amount: String(amount), unit, meal, day: on }));
 			for (let back = 6; back >= 0; back--) {
 				const on = day(-back);
 				await log("oats", 50 + back * 5, "g", "breakfast", on);
@@ -338,7 +346,7 @@ const scenes = {
 				if (back % 3 === 0) await log("almonds", 30, "g", "snacks", on);
 				await log("yogurt", 150, "g", "snacks", on);
 			}
-			for (const [back, kg] of [[6, 72.4], [4, 72.1], [2, 71.9], [0, 71.6]]) await me.submit("/weights", { day: day(-back), kg: String(kg) });
+			for (const [back, kg] of [[6, 72.4], [4, 72.1], [2, 71.9], [0, 71.6]]) await taken(me.submit("/api/weights", { day: day(-back), kg: String(kg) }));
 			await shoot(browser, run.app.url, "plate", "diary", "/", { phone: true });
 			await shoot(browser, run.app.url, "plate", "food", `/foods/${foods.banana}?meal=snacks`, { phone: true });
 			await shoot(browser, run.app.url, "plate", "trends", "/trends", { settle: 1500 });
