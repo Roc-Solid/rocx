@@ -202,6 +202,7 @@ class DevClient(private val activity: Activity, private val screen: ScrollView) 
         val y = screen.scrollY
         val started = SystemClock.uptimeMillis()
         // A new applier: the new build's views replace the last one's (its ROOT op).
+        Rocx.applier?.leave()
         Rocx.applier = Applier(activity, screen)
         // Noted until it is mounted: if the process ends meanwhile, the next run says so (`begin`).
         prefs.edit().putString("loading", build).commit()

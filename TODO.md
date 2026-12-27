@@ -562,6 +562,10 @@ and what is parked, with why.
   app's Connect menu runs off the screen's edge: the browser at the same width keeps it on screen)
   and one that opens with its item in an inverted box (the same app's header's More menu: a bottom
   above its top).
+- **Where an Android app differs from the page in a browser** (seen on one app, 2026-12-27): a bar with
+  `position: fixed; bottom: 0` stands on the keyboard and covers the field, where a browser leaves it under
+  (the screen ends at the keyboard: `RocxActivity`'s insets); an empty date field shows nothing, where a
+  browser shows its format; an app opened at an address no route matches is blank, not the error page.
 - **What an update's CSS check doesn't see (D-275):** `rocx build --android --update` names the properties the
   oldest installed apps ignore, not a new value, selector or at-rule. `css::known` could list those too,
   once each is in a table as the properties are (`KNOWN`).

@@ -44,6 +44,8 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
     private val density = activity.resources.displayMetrics.density
     /** While a batch is applied: what the applier does to a field isn't the user's typing. */
     private var applying = false
+    /** Another applier has the screen ([leave]). */
+    private var replaced = false
     private var batches = 0
     private var rootId = 0L
     private var lastViewport = Pair(0f, 0f)
@@ -77,13 +79,24 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
         Rocx.viewport(w, h)
     }
 
+    /**
+     * Another applier takes the screen (the dev client's next build). Its views are taken off while the
+     * new build mounts, and one that has the focus says it lost it: to an engine at work, about a view
+     * the new build doesn't have. So they say nothing from here on, whatever is still applied here
+     * (the last build is asked for a render as the new applier says the screen's size).
+     */
+    fun leave() {
+        replaced = true
+        applying = true
+    }
+
     fun apply(ops: ByteArray) {
         val started = SystemClock.uptimeMillis()
         applying = true
         try {
             walk(ByteBuffer.wrap(ops).order(ByteOrder.LITTLE_ENDIAN))
         } finally {
-            applying = false
+            applying = replaced
         }
         if (stickies.isNotEmpty()) screen.post { stick() }
         // The field the keyboard was up for is gone (a navigation made the page anew): the keyboard
