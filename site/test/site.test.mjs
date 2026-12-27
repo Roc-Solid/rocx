@@ -1863,14 +1863,14 @@ test("the static build is every page as the server answers it, and what the page
 	assert.equal(stampIn(readFileSync(join(dir, "index.html"), "utf8")), stampOf(treePlace()));
 	assert.match(readFileSync(join(dir, "changes", "index.html"), "utf8"), /<h1[ >]/, "the page of changes, as a file");
 	// The app's stylesheet, at the URL every page links: as the server answers it, which says the
-	// browser may keep it for good (its name changes with it); start.js, named by nothing, it doesn't.
+	// browser may keep it for good (its name changes with it); start.js, named by nothing, is asked for again.
 	const styles = await fetch(`${site.url}/rocx/${sheet}`);
 	assert.deepEqual([styles.status, styles.headers.get("content-type"), styles.headers.get("cache-control")], [200, "text/css; charset=utf-8", "public, max-age=31536000, immutable"]);
 	const css = await styles.text();
 	assert.ok(css.length > 10_000, "every component's <style>");
 	assert.equal(readFileSync(join(dir, "rocx", sheet), "utf8"), css, "copied into the static build");
 	assert.deepEqual(readdirSync(join(dir, "rocx")).filter((name) => name.endsWith(".css")), [sheet], "and no other build's");
-	assert.equal((await fetch(`${site.url}/rocx/start.js`)).headers.get("cache-control"), null);
+	assert.equal((await fetch(`${site.url}/rocx/start.js`)).headers.get("cache-control"), "no-cache");
 	// With the version its pages name (D-148), start.js, the runtime and the wasm are kept a year.
 	const version = /src="\/rocx\/start\.js\?v=([0-9a-f]{16})"/.exec(readFileSync(join(dir, "index.html"), "utf8"))?.[1];
 	assert.ok(version, "the static copy's pages name the server's version");

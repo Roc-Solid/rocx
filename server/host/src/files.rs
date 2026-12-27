@@ -40,7 +40,7 @@ struct Copy {
 }
 
 /// An ETag of `bytes`: their SHA-256's first 16 bytes in hex, quoted, after `prefix`.
-fn tag_of(prefix: &str, bytes: &[u8]) -> String {
+pub fn tag_of(prefix: &str, bytes: &[u8]) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
     let hex: String = digest.as_ref().iter().take(16).map(|byte| format!("{byte:02x}")).collect();
     format!("\"{prefix}{hex}\"")

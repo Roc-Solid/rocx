@@ -481,7 +481,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-212 Milliseconds since the epoch are an I64 everywhere
 - D-214 A function with no arguments takes `()`
 - D-216 Names and values are `{ name, value }` records everywhere, never pairs
-- D-223 A static file the browser has already isn't sent again
+- D-223 A static file the browser has already isn't sent again (changed by D-280)
 - D-225 A release's files have gzip copies, which the server sends (changed by D-229 and D-245)
 - D-229 A release's files have brotli copies too (changed by D-245)
 - D-230 `rocx dev` listens on the port its `.env` says
@@ -491,6 +491,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-256 The platforms hold a closed set as a union, not as text (changed by D-259)
 - D-259 rocx and the code it writes hold a closed set as a union, not as text
 - D-260 Passwords are hashed by the server's host: `Password.hash!` and `check!`
+- D-280 A static file is asked for again before each use, and its tag is of its bytes
 
 ### Databases
 

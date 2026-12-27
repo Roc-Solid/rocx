@@ -1120,7 +1120,7 @@ test("forward: an error upstream is its status and reason, never its body; a bod
 		assert.equal(missing.status, 404);
 		assert.equal(missing.headers.get("content-type"), "text/plain; charset=utf-8");
 		assert.equal(await missing.text(), "Not Found", "nothing upstream said");
-		assert.equal(missing.headers.get("cache-control"), null, "nor the answer's headers, which describe the body it would have been");
+		assert.equal(missing.headers.get("cache-control"), "no-store", "nor the answer's headers, which describe the body it would have been: an error is kept by nobody (D-280)");
 		const past = await get(at("/file"), { headers: { range: `bytes=${3 * MiB}-${3 * MiB + 9}` } });
 		assert.equal(past.status, 416);
 		assert.equal(past.headers.get("content-range"), `bytes */${3 * MiB}`);

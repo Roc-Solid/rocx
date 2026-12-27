@@ -385,11 +385,11 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal(css, readFileSync(join(client, "static", "rocx", sheet), "utf8"));
 		assert.match(css, /\.board\.rx-[a-z0-9]+ \{/, "the route file's <style>, scoped");
 		const startJs = await fetch(`${server.url}/rocx/start.js`);
-		assert.equal(startJs.headers.get("cache-control"), null);
+		assert.equal(startJs.headers.get("cache-control"), "no-cache", "asked again each time, by a CDN too (D-280)");
 		// A file the browser has already isn't sent again (D-223): its ETag given back gets a 304 with
 		// no body; another's, or none, the file.
 		const tag = startJs.headers.get("etag");
-		assert.match(tag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+		assert.match(tag, /^"[0-9a-f]{32}"$/);
 		const again = await fetch(`${server.url}/rocx/start.js`, { headers: { "if-none-match": tag } });
 		assert.deepEqual([again.status, again.headers.get("etag"), await again.text()], [304, tag, ""]);
 		const other = await fetch(`${server.url}/rocx/start.js`, { headers: { "if-none-match": '"0-0"' } });
@@ -416,8 +416,8 @@ describe("an app of components", { skip: appSkip }, () => {
 		const plain = await raw("/copied.txt", { "accept-encoding": "identity" });
 		assert.deepEqual([plain.status, plain.headers["content-encoding"], plain.headers.vary, plain.body.toString()], [200, undefined, "accept-encoding", words], "a request that takes no gzip: the file");
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "br, gzip;q=0" })).headers["content-encoding"], undefined, "gzip refused");
-		assert.match(zipped.headers.etag, /^"gz-[0-9a-f]+-[0-9a-f]+"$/);
-		assert.match(plain.headers.etag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+		assert.match(zipped.headers.etag, /^"gz-[0-9a-f]{32}"$/);
+		assert.match(plain.headers.etag, /^"[0-9a-f]{32}"$/);
 		const kept = await raw("/copied.txt", { "accept-encoding": "gzip", "if-none-match": zipped.headers.etag });
 		assert.deepEqual([kept.status, kept.headers.etag, kept.headers.vary, kept.body.length], [304, zipped.headers.etag, "accept-encoding", 0], "the copy the browser has");
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "gzip", "if-none-match": plain.headers.etag })).status, 200, "the file's tag isn't the copy's");
@@ -429,7 +429,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		const brotli = await raw("/copied.txt", { "accept-encoding": "gzip, deflate, br, zstd" });
 		assert.deepEqual([brotli.status, brotli.headers["content-encoding"], brotli.headers["content-type"], brotli.headers.vary], [200, "br", "text/plain; charset=utf-8", "accept-encoding"]);
 		assert.equal(brotliDecompressSync(brotli.body).toString(), words);
-		assert.match(brotli.headers.etag, /^"br-[0-9a-f]+-[0-9a-f]+"$/);
+		assert.match(brotli.headers.etag, /^"br-[0-9a-f]{32}"$/);
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "gzip, deflate" })).headers["content-encoding"], "gzip", "an older client's, or plain HTTP's");
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "br;q=0, gzip" })).headers["content-encoding"], "gzip", "brotli refused");
 		assert.equal((await raw("/copied.txt", { "accept-encoding": "br", "if-none-match": brotli.headers.etag })).status, 304, "the brotli copy the browser has");
@@ -447,7 +447,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		for (const file of ["start.js", "app.wasm", "engine.wasm"]) {
 			const kept = await fetch(`${server.url}/rocx/${file}?v=${version}`);
 			assert.deepEqual([kept.status, kept.headers.get("cache-control")], [200, "public, max-age=31536000, immutable"], file);
-			assert.equal((await fetch(`${server.url}/rocx/${file}?v=0123456789abcdef`)).headers.get("cache-control"), null, `${file}, another version`);
+			assert.equal((await fetch(`${server.url}/rocx/${file}?v=0123456789abcdef`)).headers.get("cache-control"), "no-cache", `${file}, another version`);
 		}
 		assert.match(local.html, /<title data-rocx>Local 0<\/title><title>Local<\/title>.*<section class="local"><!--x--><!--\/x--> <p class="board rx-[a-z0-9]+"><!--x-->0<!--\/x--><\/p> <span class="tag">its own<\/span> <button class="bump" type="button">Bump<\/button><\/section>/, "a route file's own components, its <style> scoping its Board");
 		const missing = await get("/nope");
@@ -455,7 +455,7 @@ describe("an app of components", { skip: appSkip }, () => {
 		assert.equal(missing.app, "e2e", "a path nothing answers is behind routes/+middleware.roc too");
 		assert.match(missing.html, /<title>Not here<\/title>.*<main><!--errored--><!--show--><section class="error"><h1>404<\/h1> <p class="problem">nothing at \/nope<\/p><\/section><!--\/show--><!--\/errored--><\/main> <footer class="at"><!--x-->\/nope<!--\/x--><\/footer>/);
 		const text = await fetch(`${server.url}/nope`);
-		assert.deepEqual([text.status, text.headers.get("content-type"), await text.text()], [404, "text/plain; charset=utf-8", "nothing at /nope"]);
+		assert.deepEqual([text.status, text.headers.get("content-type"), text.headers.get("cache-control"), await text.text()], [404, "text/plain; charset=utf-8", "no-store", "nothing at /nope"], "kept by nobody, a CDN neither (D-280)");
 		// Whether a path is a page, asked before navigating to it (D-226: `x-rocx-page: ask`, which a
 		// browser sends when its root has no table of the app's pages, for a link it follows or fetches
 		// ahead). What isn't a page says so and nothing else, before it runs: an endpoint (the log notes

@@ -14618,7 +14618,7 @@ measured on a Mac, not run there: CI's runners build and run it.
 
 ## D-223 A static file the browser has already isn't sent again
 
-**Status.** Current (2026-12-04).
+**Status.** Changed by D-280 (2026-12-27: its option (c), `no-cache`, and a tag of the file's bytes).
 
 **Context.** The server answered a `--static` or `--file` file whole every time. A file named by
 its content, and a page's own files asked for with the run's version, say to keep them a year
@@ -19235,3 +19235,40 @@ update built after this (D-268: its host is another), and says it must be instal
 site's suites in Chromium and Gecko; conformance, 28 pages on both and the phones' engine, 0 differing;
 the CLI's, server's and packages' suites; every example app; Rack on an Android 16 emulator, and an update
 over the air to it. A draft release installed on a Mac. Not on iOS.
+
+## D-280 A static file is asked for again before each use, and its tag is of its bytes
+
+**Status.** Current (2026-12-27).
+
+**Context.** D-223 left a file with no hash in its name saying nothing about how long to keep it, so that a
+CDN would keep it by its own rules. In production those rules were wrong: Cloudflare keeps a `.css` or a
+`.js` that says nothing for 4 hours, so after a deploy new pages ran with the old stylesheet, after several
+releases. A 404 for `/rocx/start.js`, asked for during a deploy, was kept for hours too. And in an image the
+`ETag` was the size alone, as `rocx build --image` writes every file's time as 0 (D-099): a changed file of
+the same size was answered 304, and stayed old.
+
+**Options.**
+
+1. `cache-control: no-cache` (D-223's option (c)): a browser does what it did; a CDN asks the server each
+   time and is answered 304.
+2. A short `max-age`: fewer requests, and old files for that long after each deploy.
+3. Leave it to each CDN's settings: every app's owner has to know, and finds out from a broken page.
+
+**Decision.** 1, for every `--static` and `--file` file that isn't named by its content or asked for by this
+run's version (D-040, D-148).
+
+- **The tag is of the bytes** (SHA-256's first 16 bytes, as a plugin's file has, D-050). A file is read for it
+  once for the file as it is (its size, its times, its inode), and once more after it changes. The same
+  bytes deployed again keep their tag, so a browser isn't sent them again, which D-223 gave as a cost.
+- **An error or a passing redirect (302, 303, 307) says `no-store`** unless it says something itself,
+  whoever answers it: a file that is gone is the app's to answer, with a 404 or a redirect to its
+  sign-in page, and a CDN keeps either by the address's extension.
+
+**Costs.** A CDN in front asks the server about each such file. The first request for a file reads it once
+more. Plugins' files had `no-cache` and a tag of their bytes already.
+
+**Reversible.** Yes: one header, one function.
+
+**Tested.** server/host's cargo tests: two releases' files of one size, both of time 0, with other bytes (it
+failed first); `no-cache` with a file and its 304; which answers get `no-store`. test/e2e.test.mjs: start.js,
+with and without a version, and a 404.

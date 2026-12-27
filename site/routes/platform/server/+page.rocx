@@ -65,8 +65,10 @@ view! = |_|
 					(<code>styles-0123456789abcdef.css</code>, as rocx build names the stylesheet, the engine's wasm and each
 					chunk of the app's) is cached for a
 					year (<code>cache-control: public, max-age=31536000, immutable</code>). Any other file is asked
-					for again when a page needs it, and answered <code>304 Not Modified</code> with no body while
-					the browser's copy is still the file (its <code>ETag</code>).
+					for again before each use, by a browser and by a CDN (<code>cache-control: no-cache</code>), and
+					answered <code>304 Not Modified</code> with no body while their copy is still the file (its
+					<code>ETag</code>). An error or a passing redirect that says nothing of it is kept by nobody
+					(<code>no-store</code>).
 					<code>rocx build</code> writes a brotli and a gzip copy beside each file that compresses
 					(<code>app.wasm.br</code>, <code>app.wasm.gz</code>), and the server sends the brotli copy to a
 					browser that takes brotli (every one does over HTTPS), the gzip copy to one that takes only

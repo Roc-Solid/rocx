@@ -2378,10 +2378,11 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   with (`/rocx/start.js?v=<16 hex digits>`), and start.js asks for the wasm with the same `?v=`. A
   request for one of them with this run's version is answered as a file named by its content is,
   kept a year; without it, or with another (a page from before a deploy), it gets today's file, not
-  kept (D-148). Under `--dev` there is no version. Other files say nothing about how long to keep
-  them, so a browser asks again each time a page needs one. Every file but under `--dev` has an
-  `ETag` (its size and when it was written), and a request that gives it back in `If-None-Match`
-  is answered `304 Not Modified` with no body: the browser's copy is still the file (D-223).
+  kept (D-148). Under `--dev` there is no version. Any other file is answered with `cache-control:
+  no-cache`: a browser, and a CDN in front, asks again before each use, so nobody gets a file from
+  before a deploy (D-280). Every file but under `--dev` has an `ETag` (of its bytes, read once for
+  the file as it is), and a request that gives it back in `If-None-Match` is answered
+  `304 Not Modified` with no body: the browser's copy is still the file (D-223).
   A file with copies beside it (`app.wasm.br` and `app.wasm.gz` beside `app.wasm`: `rocx build`
   writes both for each file of `dist/static` that compresses) is answered with the copy the
   request's `Accept-Encoding` takes best (below), `content-encoding: br` or `gzip`, or with the file
@@ -2390,6 +2391,10 @@ This is the host's own `--help` (`USAGE` in `http.rs`). Some details:
   is a copy of the file as it is now (the CRC-32 and length gzip ends with; brotli's
   decompressed), and one left from before an edit in place is passed over. Not under `--dev`
   (D-225, D-229).
+- **What nobody keeps** (D-280). An error (4xx, 5xx) and a redirect that isn't for good (302, 303,
+  307) are sent with `cache-control: no-store` unless they say something themselves. A CDN keeps
+  such answers by rules of its own, by the address's extension: without it, a 404 for a file asked
+  for during a deploy is answered for as long as the CDN likes.
 - **Compression** (D-245). A page or a JSON answer of 1 KiB or more is compressed as it is sent,
   for a request that takes it: brotli at quality 5 (the docs site's 39.6 KB front page in about
   0.2 ms, to 7.1 KB), else gzip at level 6 (7.5 KB); up to 16 KiB on the thread that answers, above

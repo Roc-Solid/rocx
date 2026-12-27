@@ -513,6 +513,36 @@ async fn answer(
     peer: String,
     secure: Secure,
 ) -> Result<Response<Body>, Infallible> {
+    let mut response = answered(request, config, peer, secure).await?;
+    unkept(&mut response);
+    Ok(response)
+}
+
+/// `response` with `cache-control: no-store` where it says nothing itself and is no answer to keep: an
+/// error, or a redirect that isn't for good. What is between (a CDN) keeps these by rules of its
+/// own, by the address's extension: a 404 for `/rocx/start.js`, asked for while a deploy was under
+/// way, was answered for hours after the file was there, and a stylesheet that is gone may be a
+/// redirect to a sign-in page.
+fn unkept<B>(response: &mut Response<B>) {
+    let status = response.status();
+    let passing = status.is_client_error()
+        || status.is_server_error()
+        || matches!(
+            status,
+            StatusCode::FOUND | StatusCode::SEE_OTHER | StatusCode::TEMPORARY_REDIRECT
+        );
+    if passing && !response.headers().contains_key(CACHE_CONTROL) {
+        response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+}
+
+/// The answer to a request (`answer`), before `unkept`.
+async fn answered(
+    request: Request<Incoming>,
+    config: Arc<Config>,
+    peer: String,
+    secure: Secure,
+) -> Result<Response<Body>, Infallible> {
     if let Secure::No = secure
         && let Some(redirect) = plain_answered(&request, &peer)
     {
@@ -630,15 +660,28 @@ fn file_at(config: &Config, path: &str) -> Option<PathBuf> {
     }
 }
 
+/// How long what a file is answered with may be kept, by a browser and by what is between (a CDN).
+enum Keep {
+    /// A year, never asked for again: its address changes when its content does.
+    Forever,
+    /// As long as anyone likes, asked again before each use: a 304 while it is the same (`file_tag`).
+    Asked,
+}
+
+impl Keep {
+    fn header(self) -> HeaderValue {
+        HeaderValue::from_static(match self {
+            Keep::Forever => IMMUTABLE,
+            Keep::Asked => "no-cache",
+        })
+    }
+}
+
 /// A file for `path` (`file_at`), its `query` the request's and `asked` its headers: one named by
 /// its content is kept a year, and so is a page's own file asked for with this run's version
-/// (`version`, D-148). Any other says nothing about how long to keep it, so a browser asks again
-/// when a page needs it, and is answered 304 with no body when its copy is still the file
-/// (`file_tag`, D-223), as for a plugin's file (`files::answer`). A file with a copy beside it in a
-/// coding (`copy_of`: brotli's, D-229, or gzip's, D-225) is answered with the copy the request takes
-/// best (`compression::chosen`: by its weights, brotli's before gzip's between equals), and says
-/// either way that its answer depends on that (`vary`). Under --dev nothing is kept, and no copy is
-/// sent.
+/// (`version`, D-148). Any other is asked for again each time (`no-cache`, D-280), and answered 304
+/// with no body when the browser's copy is still the file (`sent_file`, D-223). Under --dev nothing
+/// is kept, and no copy is sent.
 async fn file(
     config: &Config,
     path: &str,
@@ -652,10 +695,20 @@ async fn file(
         response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return Some(response);
     }
-    let meta = tokio::fs::metadata(&found).await.ok()?;
+    let named = named_by_content(path) || versioned(path, query);
+    sent_file(&found, if named { Keep::Forever } else { Keep::Asked }, asked).await
+}
+
+/// The file at `found`, answered to a request with the headers `asked`: whole, or 304 when it has
+/// the file already (`file_tag`), as a plugin's file is (`files::answer`). A file with a copy beside
+/// it in a coding (`copy_of`: brotli's, D-229, or gzip's, D-225) is answered with the copy the
+/// request takes best (`compression::chosen`: by its weights, brotli's before gzip's between
+/// equals), and says either way that its answer depends on that (`vary`).
+async fn sent_file(found: &Path, keep: Keep, asked: &HeaderMap) -> Option<Response<Body>> {
+    let meta = tokio::fs::metadata(found).await.ok()?;
     let mut copies = Vec::new();
     for coding in Coding::BEST_FIRST {
-        if let Some(copy) = copy_of(&found, &meta, coding).await {
+        if let Some(copy) = copy_of(found, &meta, coding).await {
             copies.push((coding, copy));
         }
     }
@@ -666,9 +719,9 @@ async fn file(
     // A copy is another answer than the file, so it has a tag of its own.
     let (sent, tag) = match &zipped {
         Some((coding, (copy, copy_meta))) => {
-            (copy, file_tag(copy_meta).replacen('"', &format!("\"{}-", coding.short()), 1))
+            (copy.as_path(), file_tag(copy, copy_meta, &format!("{}-", coding.short())).await?)
         }
-        None => (&found, file_tag(&meta)),
+        None => (found, file_tag(found, &meta, "").await?),
     };
     let known = asked.get(IF_NONE_MATCH).and_then(|value| value.to_str().ok());
     let mut response = if known.is_some_and(|given| names_tag(given, &tag)) {
@@ -677,7 +730,7 @@ async fn file(
         unchanged
     } else {
         let mut whole =
-            full(StatusCode::OK, content_type(&found), tokio::fs::read(sent).await.ok()?);
+            full(StatusCode::OK, content_type(found), tokio::fs::read(sent).await.ok()?);
         if let Some((coding, _)) = zipped {
             whole.headers_mut().insert(CONTENT_ENCODING, coding.header());
         }
@@ -686,9 +739,7 @@ async fn file(
     if varies {
         compression::vary(response.headers_mut());
     }
-    if named_by_content(path) || versioned(path, query) {
-        response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static(IMMUTABLE));
-    }
+    response.headers_mut().insert(CACHE_CONTROL, keep.header());
     if let Ok(tag) = HeaderValue::from_str(&tag) {
         response.headers_mut().insert(ETAG, tag);
     }
@@ -713,7 +764,7 @@ async fn copy_of(
     if !copy_meta.is_file() {
         return None;
     }
-    let stamps = (file_tag(meta), file_tag(&copy_meta));
+    let stamps = (Stamp::of(meta), Stamp::of(&copy_meta));
     let key = (found.to_path_buf(), coding);
     let checked = |copies: &HashMap<(PathBuf, Coding), Checked>| {
         copies.get(&key).filter(|checked| checked.stamps == stamps).map(|checked| checked.same)
@@ -733,10 +784,10 @@ async fn copy_of(
     same.then_some((copy, copy_meta))
 }
 
-/// A file's copy as it was last checked (`copy_of`): the tags of the two then (`file_tag`: their
-/// sizes and when they were written), and whether the copy was the file's.
+/// A file's copy as it was last checked (`copy_of`): the two then, and whether the copy was the
+/// file's.
 struct Checked {
-    stamps: (String, String),
+    stamps: (Stamp, Stamp),
     same: bool,
 }
 
@@ -792,16 +843,48 @@ fn crc32(bytes: &[u8]) -> u32 {
         .fold(!0u32, |crc, byte| TABLE[((crc ^ *byte as u32) & 0xff) as usize] ^ (crc >> 8))
 }
 
-/// A file's `ETag`, from its size and when it was last written (to the nanosecond, where the file
-/// system keeps it): another build's file, or one edited in place, has another, without the server
-/// reading the file to say so.
-fn file_tag(meta: &std::fs::Metadata) -> String {
-    let written = meta
-        .modified()
-        .ok()
-        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_nanos());
-    format!("\"{:x}-{:x}\"", meta.len(), written)
+/// What tells, while the server runs, that a file is the one it read before: its size, when it was
+/// written, when anything of it last changed (an edit that puts the time back changes this) and which
+/// file it is. Never sent: two releases of an image have files of one size and one time (0, D-099).
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    size: u64,
+    written: (i64, i64),
+    changed: (i64, i64),
+    inode: u64,
+}
+
+impl Stamp {
+    fn of(meta: &std::fs::Metadata) -> Stamp {
+        use std::os::unix::fs::MetadataExt;
+        Stamp {
+            size: meta.size(),
+            written: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+            inode: meta.ino(),
+        }
+    }
+}
+
+/// The files' tags worked out so far (`file_tag`), each with the file as it was then: an entry for
+/// each file (or copy) asked for, so at most three times as many as the files the server serves.
+static TAGS: LazyLock<Mutex<HashMap<PathBuf, (Stamp, String)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The `ETag` of the file at `path` (`meta`, its details), from its bytes (`files::tag_of`), after
+/// `prefix` (a copy's coding): the same bytes deployed again keep their tag, and others never share
+/// one, whatever their size and time. Read once for the file as it is, not at each request.
+async fn file_tag(path: &Path, meta: &std::fs::Metadata, prefix: &str) -> Option<String> {
+    let stamp = Stamp::of(meta);
+    let known =
+        TAGS.locked().get(path).filter(|(then, _)| *then == stamp).map(|(_, tag)| tag.clone());
+    if known.is_some() {
+        return known;
+    }
+    let bytes = tokio::fs::read(path).await.ok()?;
+    let tag = crate::files::tag_of(prefix, &bytes);
+    TAGS.locked().insert(path.to_path_buf(), (stamp, tag.clone()));
+    Some(tag)
 }
 
 /// Whether an `If-None-Match` names `etag` (quoted, as the answer's `ETag` has it): `*`, or the
@@ -1611,8 +1694,8 @@ fn target(uri: &hyper::Uri) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Coding, Config, copy_of, crc32, engine_among, file_tag, is_copy_of, names_tag,
-        plain_answered, version_of,
+        Coding, Config, copy_of, crc32, engine_among, is_copy_of, names_tag, plain_answered,
+        version_of,
     };
 
     /// Plain HTTP to a server with TLS (D-241): this machine's own requests answered; a browser's,
@@ -1707,18 +1790,89 @@ mod tests {
         assert!(!names_tag("", tag));
     }
 
+    /// What the file at `path` in `dir` is answered with (`sent_file`), asked with `If-None-Match: given`.
+    fn asked_of(
+        dir: &std::path::Path,
+        path: &str,
+        given: Option<&str>,
+    ) -> hyper::Response<super::Body> {
+        let mut asked = hyper::HeaderMap::new();
+        if let Some(given) = given {
+            asked.insert("if-none-match", given.parse().unwrap());
+        }
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(super::sent_file(&dir.join(path), super::Keep::Asked, &asked))
+            .expect("the file")
+    }
+
+    /// Two releases of an image: `rocx build --image` writes every file's time as 0, so only the bytes
+    /// tell a file from the one of its size before it.
     #[test]
-    fn a_files_tag_changes_when_the_file_is_written_again() {
-        let path = std::env::temp_dir().join(format!("rocx-file-tag-{}", std::process::id()));
-        std::fs::write(&path, b"one").unwrap();
-        let first = file_tag(&std::fs::metadata(&path).unwrap());
-        assert!(first.starts_with("\"3-") && first.ends_with('"'), "{first}");
-        assert_eq!(file_tag(&std::fs::metadata(&path).unwrap()), first, "unchanged: the same tag");
-        std::fs::write(&path, b"three").unwrap();
-        let longer = file_tag(&std::fs::metadata(&path).unwrap());
-        std::fs::remove_file(&path).unwrap();
-        assert!(longer.starts_with("\"5-"), "{longer}");
-        assert_ne!(longer, first);
+    fn a_file_of_the_same_size_and_time_with_other_bytes_has_another_tag() {
+        let root = std::env::temp_dir().join(format!("rocx-file-tag-{}", std::process::id()));
+        let release = |name: &str, bytes: &[u8]| {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("theme.css");
+            std::fs::write(&path, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH).unwrap();
+            dir
+        };
+        let first = asked_of(&release("one", b"a{color:red}"), "theme.css", None);
+        let tag = first.headers()["etag"].to_str().unwrap().to_string();
+        assert_eq!(first.status(), 200);
+        let again = asked_of(&release("two", b"a{color:red}"), "theme.css", Some(&tag));
+        assert_eq!(
+            again.status(),
+            304,
+            "the same bytes, deployed again: the browser's copy is good"
+        );
+        let changed = asked_of(&release("three", b"a{color:tan}"), "theme.css", Some(&tag));
+        assert_eq!(changed.status(), 200, "other bytes of the same size: sent");
+        assert_ne!(changed.headers()["etag"].to_str().unwrap(), tag);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_file_with_no_hash_in_its_name_is_asked_for_again() {
+        let dir = std::env::temp_dir().join(format!("rocx-file-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("theme.css"), b"a{color:red}").unwrap();
+        let first = asked_of(&dir, "theme.css", None);
+        assert_eq!(first.headers()["cache-control"], "no-cache");
+        let tag = first.headers()["etag"].to_str().unwrap().to_string();
+        let same = asked_of(&dir, "theme.css", Some(&tag));
+        assert_eq!(
+            (same.status().as_u16(), &same.headers()["cache-control"]),
+            (304, &"no-cache".parse().unwrap())
+        );
+        // Edited under the running server.
+        std::fs::write(dir.join("theme.css"), b"a{color:red;top:0}").unwrap();
+        assert_eq!(asked_of(&dir, "theme.css", Some(&tag)).status(), 200);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_error_or_a_passing_redirect_is_kept_by_nobody_unless_it_says_so() {
+        let kept = |status: u16, own: Option<&str>| {
+            let mut response = hyper::Response::builder().status(status);
+            if let Some(own) = own {
+                response = response.header("cache-control", own);
+            }
+            let mut response = response.body(()).unwrap();
+            super::unkept(&mut response);
+            response.headers().get("cache-control").map(|value| value.to_str().unwrap().to_string())
+        };
+        for status in [302, 303, 307, 401, 404, 410, 500, 503] {
+            assert_eq!(kept(status, None).as_deref(), Some("no-store"), "{status}");
+            assert_eq!(kept(status, Some("max-age=60")).as_deref(), Some("max-age=60"), "{status}");
+        }
+        for status in [200, 204, 301, 304, 308] {
+            assert_eq!(kept(status, None), None, "{status}");
+        }
     }
 
     /// `bytes` as a gzip file: one stored block (so at most 65,535 bytes), then gzip's CRC-32 and length.
