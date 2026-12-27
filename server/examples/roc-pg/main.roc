@@ -18,10 +18,10 @@ import pg.Client
 import pf.Server
 import "schema.sql" as schema_sql : Str
 
-## What roc-pg checks this app's queries against.
+## What roc-pg checks this app's queries against. It asks for `{} -> Catalog`, so this takes `{}`.
 Schema := [].{
-	catalog : () -> Catalog
-	catalog = || Catalog.from_schema(schema_sql)
+	catalog : {} -> Catalog
+	catalog = |{}| Catalog.from_schema(schema_sql)
 }
 
 program = {

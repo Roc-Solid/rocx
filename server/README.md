@@ -2476,7 +2476,8 @@ server/test/server.test.mjs`. They skip what they can't run:
 - without `DATABASE_URL` (`just db`), what needs Postgres;
 - without `STORAGE_URL` (an S3 bucket the tests may write to: rustfs or MinIO in Docker, with a
   bucket made), packages/file-storage on S3; the `file:` and `memory:` tests always run;
-- without `ROCX_TEST_INTERNET=1`, the request over the internet.
+- without `ROCX_TEST_INTERNET=1`, the request over the internet;
+- where GitHub can't be reached, roc-pg's example, unless Roc has roc-pg from an earlier build.
 
 `ROCX_TEST_OPT=speed` builds the test apps optimized (boxy, as an app ships; with
 `ROCX_SPECIALIZE=yes`, specialized).

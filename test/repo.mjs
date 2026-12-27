@@ -98,9 +98,9 @@ function rustEnv() {
 	};
 }
 
-function run(command, args, { check = true, ...options } = {}) {
+function run(command, args, { check = true, accept = [0], ...options } = {}) {
 	const result = spawnSync(command, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", ...options });
-	if (check && result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`);
+	if (check && !accept.includes(result.status)) throw new Error(`${command} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`);
 	return result;
 }
 
@@ -220,8 +220,11 @@ export function specializeFlags(opt, specialize = process.env.ROCX_SPECIALIZE ==
 }
 
 /** `app` on the server platform, built into the executable `output`, with boxy lowering when
- * optimized unless `specialize` (or `ROCX_SPECIALIZE=yes`) asks otherwise (`specializeFlags`). */
-export function buildApp(app, output, { target = nativeTarget(), opt = "dev", specialize } = {}) {
+ * optimized unless `specialize` (or `ROCX_SPECIALIZE=yes`) asks otherwise (`specializeFlags`). A
+ * warning fails it, as in `rocx check`, unless `warnings` lets them be: an app's that uses a package
+ * from elsewhere, whose warnings aren't ours to fix (roc ends with 2 for warnings alone, and has
+ * written the program). */
+export function buildApp(app, output, { target = nativeTarget(), opt = "dev", specialize, warnings = false } = {}) {
 	mkdirSync(dirname(output), { recursive: true });
-	run(roc(), ["build", `--target=${target}`, `--opt=${opt}`, ...specializeFlags(opt, specialize), `--output=${output}`, app]);
+	run(roc(), ["build", `--target=${target}`, `--opt=${opt}`, ...specializeFlags(opt, specialize), `--output=${output}`, app], { accept: warnings ? [0, 2] : [0] });
 }

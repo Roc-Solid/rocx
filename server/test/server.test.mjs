@@ -3601,10 +3601,15 @@ test("cookies: behind a public URL of HTTPS, every cookie the server sets is Sec
 test("roc-pg, a Postgres client in Roc, works on the platform's Tcp and Random: a query checked when the app was built", { skip: skipDb }, async (t) => {
 	// The example fetches roc-pg from GitHub when it is first built (Roc keeps it after that).
 	const example = join(dir, "roc-pg");
+	const source = join(root, "server", "examples", "roc-pg", "main.roc");
 	try {
-		buildApp(join(root, "server", "examples", "roc-pg", "main.roc"), example);
+		buildApp(source, example, { warnings: true });
 	} catch (error) {
-		if (/download|fetch|network|resolve|connect/i.test(error.message)) return t.skip("roc-pg couldn't be downloaded");
+		// Skipped only where GitHub can't be reached, which is asked, not read from what the build
+		// said: any other build that fails is the example's fault, or the platform's.
+		const [, address] = /^\tpg: "(.+)"/m.exec(readFileSync(source, "utf8"));
+		const reached = await fetch(address, { method: "HEAD", signal: AbortSignal.timeout(10_000) }).then((answer) => answer.status < 500, () => false);
+		if (!reached) return t.skip("roc-pg can't be downloaded: GitHub can't be reached");
 		throw error;
 	}
 	writeFileSync(join(dir, "database-url.txt"), database);
