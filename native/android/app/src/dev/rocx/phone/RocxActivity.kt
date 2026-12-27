@@ -25,6 +25,10 @@ class RocxActivity : Activity() {
         val created = SystemClock.uptimeMillis()
         val screen = ScrollView(this)
         screen.isFillViewport = true
+        // The window takes the focus a field lets go of (Touches.kt): Android would mark it as focused
+        // once a key is pressed (a keyboard's, Back), a grey over the whole page.
+        window.decorView.defaultFocusHighlightEnabled = false
+        screen.defaultFocusHighlightEnabled = false
         // The system bars: the app draws below them (edge to edge is the default from API 35).
         screen.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
