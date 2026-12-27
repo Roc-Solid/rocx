@@ -115,7 +115,7 @@ without_port = |host|
 		}
 	}
 
-## Text for HTML: `<`, `>`, `&` and quotes as entities.
+## The status a check comes to, for the `expect`s below: 200 when it lets the request on.
 status_of : Try({}, Checks.Refusal) -> U16
 status_of = |checked|
 	match checked {
