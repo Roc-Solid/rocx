@@ -26,8 +26,10 @@
 // machine (site/machine.mjs), its load and power, Chrome's version and the commits measured.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir, loadavg } from "node:os";
-import { join, relative } from "node:path";
+import { extname, join, relative } from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import { rocxBinary } from "../../test/repo.mjs";
 import { machine } from "../../site/machine.mjs";
 
@@ -206,10 +208,10 @@ export async function bench(args) {
 			cpSync(results, kept, { recursive: true });
 		}
 		console.error("ready: cold loads, every entry");
-		const readyMs = await ready(frameworks, binary);
+		const cold = await ready(frameworks, binary);
 		const after = { machine: machine(), load: loadavg()[0], at: new Date().toISOString() };
 		const chromeVersion = said(binary, ["--version"]).replace(/^Google Chrome for Testing\s*/, "");
-		const meta = { version, rounds, count: count ? Number(count) : 15, frameworks, chrome: chromeVersion, clone: said("git", ["rev-parse", "--short", "HEAD"], { cwd: clone }), before, after, failures, unplugged, ready: readyMs, minutes: Number(((Date.now() - started) / 60_000).toFixed(1)) };
+		const meta = { version, rounds, count: count ? Number(count) : 15, frameworks, chrome: chromeVersion, clone: said("git", ["rev-parse", "--short", "HEAD"], { cwd: clone }), before, after, failures, unplugged, ready: cold, minutes: Number(((Date.now() - started) / 60_000).toFixed(1)) };
 		writeFileSync(join(run, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
 		console.error(`ran in ${elapsed(started)}${failures.length ? `; ${failures.length} failed:\n${failures.join("\n")}` : ""}`);
 	} finally {
@@ -218,49 +220,82 @@ export async function bench(args) {
 	return report(run);
 }
 
-/** When each entry's page is ready to use, cold: a fresh browser (an empty cache) loads it from the
- * benchmark's server with compression on, as the runner loads a page for its first paint, `loads`
- * times; the median. Ready is when its buttons answer a click: Roc Solid's page is HTML that paints at
- * once, ready once the runtime and the wasm have come and hydrated it (`rocx:ready`); the others draw
- * their buttons with their script, ready when `#run` is there. The runner measures the first paint
- * alone, which flatters a page the server rendered. */
-export async function ready(frameworks, binary, loads = 5) {
+/** DevTools' "Fast 4G": 165 ms a request, about 1 MB a second. */
+const FAST_4G = { offline: false, latency: 165, downloadThroughput: 1012.5 * 1024, uploadThroughput: 168.75 * 1024 };
+
+/** When each entry's page first paints and is ready to use, cold, as a visitor has it: a fresh browser
+ * (an empty cache) loads it `loads` times from a host that keeps brotli copies of its files (`host`),
+ * over a phone's network (`FAST_4G`) and from this machine; the medians. Ready is when its buttons answer
+ * a click: Roc Solid's page is HTML that paints at once, ready once start.js and the wasm have come and
+ * hydrated it (`rocx:ready`); the others when `#run` is there and
+ * their script has run. The runner times the first paint alone, from the benchmark's server, which compresses each file as
+ * it sends it, at brotli's slowest: half a second for the engine's wasm, and the stylesheet waits behind it. */
+export async function ready(frameworks, binary, loads = 7) {
 	const { launch } = await import("../../web/test/browser.mjs");
-	const out = {};
-	for (const framework of frameworks) {
-		const times = [];
-		for (let i = 0; i < loads; i++) {
-			await asked(`http://localhost:${port}/enableCompression`);
-			const browser = await launch(binary);
-			try {
-				const page = await browser.page();
-				await page.beforeEachDocument(`document.addEventListener("rocx:ready", () => { window.readyAt = performance.now(); });
-					new MutationObserver(() => { if (window.runAt === undefined && document.querySelector("#run")) window.runAt = performance.now(); }).observe(document, { childList: true, subtree: true });`);
-				await page.goto(`http://localhost:${port}/frameworks/${framework}/index.html`);
-				const rocx = await page.eval("document.querySelector('script[data-rocx]') !== null");
-				await page.wait(rocx ? "window.readyAt !== undefined" : "document.querySelector('#run') !== null", 20_000);
-				times.push(await page.eval(rocx ? "window.readyAt" : "window.runAt ?? performance.getEntriesByType('navigation')[0].domInteractive"));
-			} finally {
-				await browser.close();
+	const site = await host();
+	const cold = async (framework, network) => {
+		const browser = await launch(binary);
+		try {
+			const page = await browser.page();
+			await page.beforeEachDocument(`document.addEventListener("rocx:ready", () => { window.readyAt = performance.now(); });
+				new MutationObserver(() => { if (window.runAt === undefined && document.querySelector("#run")) window.runAt = performance.now(); }).observe(document, { childList: true, subtree: true });`);
+			if (network) {
+				await page.send("Network.enable");
+				await page.send("Network.emulateNetworkConditions", network);
 			}
+			await page.goto(`${site.url}/frameworks/${framework}/index.html`);
+			// Another's buttons may be in its HTML (vanillajs's), and answer once its script has run too.
+			const at = `(document.querySelector("script[data-rocx]") ? window.readyAt : Math.max(window.runAt, performance.getEntriesByType("navigation")[0].domContentLoadedEventStart || NaN))`;
+			await page.wait(`${at} > 0 && performance.getEntriesByName("first-paint").length > 0`, 20_000);
+			return JSON.parse(await page.eval(`JSON.stringify({ paint: performance.getEntriesByName("first-paint")[0].startTime, ready: ${at} })`));
+		} finally {
+			await browser.close();
 		}
-		out[framework] = round2(median(times));
-		console.error(`ready: ${framework} ${out[framework]} ms`);
+	};
+	const out = {};
+	try {
+		for (const framework of frameworks) {
+			await cold(framework); // the host's copies made
+			out[framework] = {};
+			for (const [name, network] of [["network", FAST_4G], ["local", null]]) {
+				const times = [];
+				for (let i = 0; i < loads; i++) times.push(await cold(framework, network));
+				out[framework][name] = { paint: round2(median(times.map((each) => each.paint))), ready: round2(median(times.map((each) => each.ready))) };
+			}
+			console.error(`ready: ${framework} ${JSON.stringify(out[framework])} ms`);
+		}
+	} finally {
+		site.close();
 	}
 	return out;
 }
 
-/** A request to the benchmark's server, asked again (up to three times) when it fails: after the
- * rounds, a connection kept alive that the server has closed fails once (EPIPE), and the next works. */
-async function asked(url) {
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return await fetch(url);
-		} catch (error) {
-			if (attempt >= 3) throw error;
-			await new Promise((resolve) => setTimeout(resolve, 500));
-		}
-	}
+/** The clone's files (`frameworks/`, `css/`) as a static host serves them: each kept compressed with
+ * brotli from its first request on. */
+async function host() {
+	const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+	const kept = new Map();
+	const answer = (path) => {
+		if (kept.has(path)) return kept.get(path);
+		const file = join(clone, path);
+		const type = types[extname(path)];
+		const found = !relative(clone, file).startsWith("..") && existsSync(file) ? { body: type ? brotliCompressSync(readFileSync(file)) : readFileSync(file), head: type ? { "content-type": type, "content-encoding": "br" } : {} } : null;
+		kept.set(path, found);
+		return found;
+	};
+	const listening = createServer((request, response) => {
+		const found = answer(decodeURIComponent(request.url.split("?")[0]));
+		response.writeHead(found ? 200 : 404, found?.head);
+		response.end(found?.body);
+	});
+	await new Promise((resolve) => listening.listen(0, "127.0.0.1", resolve));
+	return {
+		url: `http://127.0.0.1:${listening.address().port}`,
+		close: () => {
+			listening.close();
+			listening.closeAllConnections();
+		},
+	};
 }
 
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -340,14 +375,14 @@ export function report(run) {
 	};
 	// The categories the docs' page leads with: a figure each (a geometric mean where it is several
 	// benchmarks), and each entry's against the best of them (1 for the best). Lower is better.
-	const readyMs = meta.ready ?? {};
+	const cold = meta.ready ?? {};
 	const of = (entry, ids) => {
 		const values = ids.map((id) => results[entry][id]?.mean);
 		return values.every((value) => value > 0) ? geomean(values) : null;
 	};
 	const categories = [
-		{ id: "ready", label: "Ready to use", unit: "ms", what: "a cold load until the buttons answer", value: (entry) => readyMs[entry] ?? null },
-		{ id: "paint", label: "First paint", unit: "ms", what: "a cold load until the browser first paints", value: (entry) => of(entry, ["43_first-paint"]) },
+		{ id: "ready", label: "Ready to use", unit: "ms", what: "a cold load over fast 4G until the buttons answer", value: (entry) => cold[entry]?.network?.ready ?? null },
+		{ id: "paint", label: "First paint", unit: "ms", what: "a cold load over fast 4G until the browser first paints", value: (entry) => cold[entry]?.network?.paint ?? null },
 		{ id: "making", label: "Making rows", unit: "ms", what: "create, replace, create 10,000, append", value: (entry) => of(entry, ["01_run1k", "02_replace1k", "07_create10k", "08_create1k-after1k_x2"]) },
 		{ id: "updating", label: "Updating rows", unit: "ms", what: "update, select, swap, remove, clear", value: (entry) => of(entry, ["03_update10th1k_x16", "04_select1k", "05_swap1k", "06_remove-one-1k", "09_clear1k_x8"]) },
 		{ id: "memory", label: "Memory", unit: "MB", what: "ready, with 1,000 rows, after creating and clearing", value: (entry) => of(entry, ["21_ready-memory", "22_run-memory", "25_run-clear-memory"]) },
@@ -375,6 +410,7 @@ export function report(run) {
 		benchmarks: ids.map((id) => ({ id, label: LABELS[id] })),
 		results,
 		summary,
+		ready: cold,
 		categories,
 		// The same numbers in hundredths, whole, for the docs' page (rocx site prepare writes
 		// site/Generated/JsBench.roc from them: rocx reads a JSON number whole).
@@ -407,6 +443,12 @@ export function report(run) {
 			return r ? `${r.mean.toFixed(1)} ± ${r.stddev.toFixed(1)} \\| ${r.rounds.join(", ")}` : "–";
 		}).join(" | ")} |`),
 		"",
+		"## A cold load, from a host with brotli copies (ms: first paint, ready to use)",
+		"",
+		"| | over fast 4G | from this machine |",
+		"|---|---|---|",
+		...meta.frameworks.map((entry) => `| ${label(entry)} | ${["network", "local"].map((from) => `${cell(cold[entry]?.[from]?.paint)}, ${cell(cold[entry]?.[from]?.ready)}`).join(" | ")} |`),
+		"",
 		...(meta.failures.length ? ["## Failures", "", ...meta.failures.map((failure) => `- ${failure}`), ""] : []),
 		...(meta.unplugged?.length ? ["## Not on mains", "", ...meta.unplugged.map((step) => `- ${step}`), ""] : []),
 	];
@@ -423,15 +465,10 @@ if (process.argv[1] === import.meta.filename) {
 	else if (command === "report" && args[0]) report(args[0]);
 	else if (command === "ready" && args[0]) {
 		// The cold loads alone, for a run measured before they were (or again): into its meta.json, then the report.
-		const stop = await server();
-		try {
-			const file = join(args[0], "meta.json");
-			const meta = JSON.parse(readFileSync(file, "utf8"));
-			meta.ready = await ready(meta.frameworks, chrome());
-			writeFileSync(file, `${JSON.stringify(meta, null, 2)}\n`);
-		} finally {
-			stop();
-		}
+		const file = join(args[0], "meta.json");
+		const meta = JSON.parse(readFileSync(file, "utf8"));
+		meta.ready = await ready(meta.frameworks, chrome());
+		writeFileSync(file, `${JSON.stringify(meta, null, 2)}\n`);
 		report(args[0]);
 	}
 	else {

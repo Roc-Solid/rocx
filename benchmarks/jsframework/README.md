@@ -19,8 +19,8 @@ rows' data is plain Roc (`Rows.roc`, the same file in both, with its expects): a
 label of three words picked at random by a xorshift generator with a fixed seed (the vanillajs
 entry's words; the runner reads only ids, the row count and the " !!!" an update adds). Nothing
 is batched, cached or read from the DOM beyond what an app would do. The page is written as files
-by `rocx build --static` (D-073), its wasm `--opt=size --specialize=yes` with rocx-engine in it
-(D-158), as an app ships it, and `start.js` (the engine's page side) minified (D-075).
+by `rocx build --static` (D-073), its wasm `--opt=size --specialize=yes` over the engine's
+(D-279, D-284), as an app ships it, and `start.js` (the engine's page side) minified (D-075).
 
 ## Compared with
 
@@ -78,10 +78,13 @@ minutes apart rather than an hour; the second round walks the entries in reverse
 pools every iteration of every round: per benchmark the mean and its standard deviation, and each
 round's median (the noise band); per entry the geometric mean of the CPU benchmarks and its
 slowdown against the fastest entry of each benchmark (the official table's measure), memory, and
-what the page downloads (compressed, as the benchmark's server sends it). After the rounds it measures what the runner doesn't: when each page is ready to use, cold (a
-fresh browser loads it from the benchmark's server, compression on, five times; Roc Solid's when it
-has hydrated, the others' when their script has drawn the buttons). The runner's first paint
-flatters a page the server rendered, which paints before its script and wasm have come. The report
+what the page downloads (compressed, as the benchmark's server sends it). After the rounds it measures what the
+runner doesn't: when each page first paints and is ready to use, cold, as a visitor has it. A fresh browser loads
+it seven times from a host of the script's own, which keeps brotli copies of the files as a static host does, over
+DevTools' "Fast 4G" and again with no network between; the medians. Roc Solid's page is ready when it has hydrated,
+the others' when their buttons are there and their script has run. The runner's own first paint (43) comes from the
+benchmark's server, which compresses each file as it sends it, at brotli's slowest: the engine's wasm takes it half
+a second, and the stylesheet waits behind it, or doesn't, by turns. The report
 then groups the benchmarks into the categories the docs' page leads with (ready to use, first
 paint, making rows, updating rows, memory, download), each a geometric mean and each entry's ratio
 to the best. It writes
