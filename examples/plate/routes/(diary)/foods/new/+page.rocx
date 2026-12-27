@@ -1,8 +1,10 @@
 import pf.Html
 import pf.Router exposing [use_search_params!]
-import pf.Solid exposing [untrack!]
+import pf.Solid exposing [untrack!, use_context!]
 import forms.LiveForm
 import forms.TextField
+import intl.Language
+import ../../../../I18n
 import ../../../../PlateForm
 import ../../../../Links
 import ../../../../Generated/Api
@@ -11,57 +13,59 @@ import ../../../../components/Unsent
 ## A food of your own, as its packet's label says it: what 100 g has (or a serving: say its weight
 ## in "Per"), and maybe its usual serving and its barcode. The address may carry a barcode Open
 ## Food Facts didn't know (`?barcode=…`), and the day and meal to log it to afterwards.
-meta = { title: "Make a food" }
+meta = { title: "title.new_food" }
 
 view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	say! = |key| intl!().t(key, [])
 	address = use_search_params!()
 	day! = || address.get!("day") ?? ""
 	meal! = || address.get!("meal") ?? ""
-	live = LiveForm.filled!(PlateForm.food, Api.post_foods_new({}), untrack!(|| [{ name: "per", value: "100" }, { name: "barcode", value: address.get!("barcode") ?? "" }]))
+	live = LiveForm.filled!(PlateForm.food, Api.post_foods_new({}), untrack!(|| [{ name: "per", value: "100" }, { name: "barcode", value: address.get!("barcode") ?? "" }])).saying(|issue| I18n.issue(intl!(), issue))
 	<section class="new-food">
 		<header>
-			<a class="back" href={Links.add({ day: day!(), meal: meal!(), query: "" })} aria-label="Back to the search">
+			<a class="back" href={Links.add({ day: day!(), meal: meal!(), query: "" })} aria-label={say!("back.search")}>
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
 			</a>
 			<div>
-				<h1>Make a food</h1>
-				<p class="quiet">As its label says it. It's yours: searches find it first.</p>
+				<h1>{say!("title.new_food")}</h1>
+				<p class="quiet">{say!("new.about")}</p>
 			</div>
 		</header>
 		<form class="card" method="post" action={live.url()} novalidate>
 			<input type="hidden" name="then_day" value={day!()} />
 			<input type="hidden" name="then_meal" value={meal!()} />
 			<fieldset>
-				<legend>The food</legend>
+				<legend>{say!("new.food")}</legend>
 				<div class="pair">
-					<TextField live={live} name="name" label="Name" autocomplete="off" />
-					<TextField live={live} name="brand" label="Brand" hint="If it has one." autocomplete="off" />
+					<TextField live={live} name="name" label={say!("field.name")} autocomplete="off" />
+					<TextField live={live} name="brand" label={say!("new.brand")} hint={say!("new.brand.hint")} autocomplete="off" />
 				</div>
 			</fieldset>
 			<fieldset>
-				<legend>What it has</legend>
+				<legend>{say!("new.has")}</legend>
 				<div class="grid">
-					<TextField live={live} name="per" label="Per (g)" hint="100, or a serving's weight." />
-					<TextField live={live} name="kcal" label="Energy (kcal)" />
-					<TextField live={live} name="protein" label="Protein (g)" />
-					<TextField live={live} name="carbs" label="Carbohydrate (g)" />
-					<TextField live={live} name="fat" label="Fat (g)" />
-					<TextField live={live} name="fiber" label="Fibre (g)" hint="If the label says." />
-					<TextField live={live} name="sugars" label="Sugars (g)" hint="If the label says." />
-					<TextField live={live} name="sat_fat" label="Saturated fat (g)" hint="If the label says." />
-					<TextField live={live} name="sodium" label="Sodium (mg)" hint="If the label says." />
+					<TextField live={live} name="per" label={say!("new.per")} hint={say!("new.per.hint")} />
+					<TextField live={live} name="kcal" label={say!("new.kcal")} />
+					<TextField live={live} name="protein" label={say!("new.protein")} />
+					<TextField live={live} name="carbs" label={say!("new.carbs")} />
+					<TextField live={live} name="fat" label={say!("new.fat")} />
+					<TextField live={live} name="fiber" label={say!("new.fiber")} hint={say!("new.if_said")} />
+					<TextField live={live} name="sugars" label={say!("new.sugars")} hint={say!("new.if_said")} />
+					<TextField live={live} name="sat_fat" label={say!("new.sat_fat")} hint={say!("new.if_said")} />
+					<TextField live={live} name="sodium" label={say!("new.sodium")} hint={say!("new.if_said")} />
 				</div>
 			</fieldset>
 			<fieldset>
-				<legend>A serving, and its barcode</legend>
+				<legend>{say!("new.serving.group")}</legend>
 				<div class="grid">
-					<TextField live={live} name="serving" label="Serving" hint="“1 bar”, “1 cup”." autocomplete="off" />
-					<TextField live={live} name="serving_grams" label="It weighs (g)" />
-					<TextField live={live} name="barcode" label="Barcode" hint="The digits under its lines." autocomplete="off" />
+					<TextField live={live} name="serving" label={say!("new.serving")} hint={say!("new.serving.hint")} autocomplete="off" />
+					<TextField live={live} name="serving_grams" label={say!("new.serving.grams")} />
+					<TextField live={live} name="barcode" label={say!("barcode.field")} hint={say!("new.barcode.hint")} autocomplete="off" />
 				</div>
 			</fieldset>
 			<Unsent live={live} />
-			<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save the food"}</button>
+			<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) say!("saving") else say!("new.save")}</button>
 		</form>
 	</section>
 }

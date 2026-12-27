@@ -1,7 +1,7 @@
 import pf.Server
 import pf.Endpoint
 import pf.Log
-import forms.Issues
+import ../../../../I18n
 import ../../../../Links
 import ../../../../OpenFoodFacts
 import ../../../../PlateForm
@@ -26,20 +26,23 @@ post! = |{ request, body, .. }| {
 		Missing =>
 			match OpenFoodFacts.lookup!(code) {
 				Ok(product) => {
-					id = Store.add_food!({ source: Off, name: product.name, brand: product.brand, barcode: code, per100: product.per100, extras: product.extras, portion: product.portion })?
+					id = Store.add_food!({ source: Off, name: product.name, name_pl: product.name_pl, brand: product.brand, barcode: code, per100: product.per100, extras: product.extras, portion: product.portion })?
 					Log.info!("found on Open Food Facts", { barcode: code, name: product.name })
 					Ok(Server.redirect(Links.food(id, then)))
 				}
-				Err(NotFound) => refused("Open Food Facts doesn't know this barcode. You can make the food yourself.")
-				Err(Unreadable(why)) => refused("${why}. You can make the food yourself.")
+				Err(NotFound) => refused("barcode-unknown")
+				Err(Unreadable(why)) => {
+					Log.warn!("Open Food Facts' product can't be kept", { barcode: code, why })
+					refused("barcode-unreadable")
+				}
 				Err(Unreachable(why)) => {
 					Log.warn!("Open Food Facts couldn't be asked", { barcode: code, why })
-					refused("Open Food Facts couldn't be asked just now (${why}). Try again, or make the food yourself.")
+					refused("barcode-unreachable")
 				}
 			}
 	}
 }
 
-## The form refused, with why under the barcode.
+## The form refused, with why under the barcode: one of the app's own reasons (`I18n.refused`).
 refused : Str -> Try(Server.Response, Endpoint.Refusal)
-refused = |why| Err(Issues.refusal([{ field: "barcode", code: Custom("unknown", why), message: why }]))
+refused = |key| Err(I18n.refused("barcode", key))

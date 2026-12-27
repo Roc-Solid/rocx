@@ -1,0 +1,132 @@
+import pf.Html
+import pf.Solid exposing [create_memo!, use_context!]
+import device.Updates
+import intl.Language
+import qr.QrCode
+import ../../Generated/Api
+
+## Plate on a phone: the Android app, a code to scan and a button to download it (alone on a small
+## screen, which can't scan itself), and what installing it asks. For anyone, since whoever is sent the
+## link may not be signed in. In the app itself: which version it is, and a look for a newer one.
+meta = { title: "title.phone" }
+
+view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	say! = |key| intl!().t(key, [])
+	read = Api.get_phone({})
+	phone! = create_memo!(|| read.read!())
+	<section class="phone">
+		<h1>{say!("title.phone")}</h1>
+		{if phone!().in_app {
+			<Installed />
+		} else {
+			<>
+				<p class="quiet">{say!("phone.about")}</p>
+				{if phone!().apk.is_empty() {
+					<p class="card">{say!("phone.none")}</p>
+				} else {
+					<div class="card get">
+						<div class="scan">
+							<p>{say!("phone.scan")}</p>
+							<div class="code"><QrCode text={phone!().apk} label={say!("phone.code")} /></div>
+						</div>
+						<div class="steps">
+							<a class="button" href={phone!().apk} download="plate.apk" rel="external">{say!("phone.download")}</a>
+							<ol>
+								<li>{say!("phone.step.open")}</li>
+								<li>{say!("phone.step.allow")}</li>
+								<li>{say!("phone.step.go")}</li>
+							</ol>
+							<p class="quiet">{say!("phone.updates")}</p>
+						</div>
+					</div>
+				}}
+			</>
+		}}
+	</section>
+}
+
+## The app, as it says of itself: its version (none under `rocx dev`), and a look for a newer one, which
+## `AppUpdate` offers once it is there.
+Installed := [].{
+	view! : {} => Html
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
+		version! = Updates.version!()
+		<div class="card installed">
+			<p><strong>{say!("phone.this")}</strong>{if (version!().is_empty()) "" else " ${intl!().t("phone.version", [{ name: "version", value: Text(version!()) }])}."}</p>
+			<p class="quiet">{say!("phone.updates")}</p>
+			<button class="button quiet" type="button" on:click={|| Updates.check!()}>{say!("phone.check")}</button>
+		</div>
+	}
+
+	<style>
+		.installed {
+			display: grid;
+			justify-items: start;
+			gap: 0.75rem;
+		}
+
+		p {
+			margin: 0;
+		}
+	</style>
+}
+
+<style>
+	.phone {
+		display: grid;
+		gap: 1rem;
+		max-width: 44rem;
+	}
+
+	p {
+		margin: 0;
+	}
+
+	.get {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 1.5rem;
+	}
+
+	.scan {
+		display: grid;
+		align-content: start;
+		gap: 0.5rem;
+		width: 13rem;
+	}
+
+	/* A reader needs the code dark on light, with its own quiet edge, in a dark theme too. */
+	.code {
+		overflow: hidden;
+		border-radius: 0.7rem;
+		background: #ffffff;
+		color: #000000;
+	}
+
+	.steps {
+		display: grid;
+		align-content: start;
+		justify-items: start;
+		gap: 0.75rem;
+	}
+
+	ol {
+		display: grid;
+		gap: 0.4rem;
+		margin: 0;
+		padding-left: 1.25rem;
+	}
+
+	@media (max-width: 40rem) {
+		.get {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.scan {
+			display: none;
+		}
+	}
+</style>

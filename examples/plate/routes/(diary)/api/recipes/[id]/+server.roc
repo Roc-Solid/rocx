@@ -1,5 +1,6 @@
 import pf.Server
 import pf.Endpoint
+import ../../../../../I18n
 import ../../../../../Plate
 import ../../../../../PlateForm
 import ../../../../../Query
@@ -9,9 +10,10 @@ import ../../../../../Store
 ## search for another ingredient finds (`?q=`; the recipe itself left out).
 get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Plate.Kitchen, Endpoint.Refusal)
 get! = |{ request, params, .. }| {
-	recipe = Store.recipe!(params.id)?
+	language = I18n.language(I18n.of_request(request))
+	recipe = Store.recipe!(language, params.id)?
 	query = Query.value(request.query, "q").trim()
-	hits = Store.search!(query, { limit: 12, except: recipe.food })?
+	hits = Store.search!(language, query, { limit: 12, except: recipe.food })?
 	Ok({ recipe, query, hits })
 }
 

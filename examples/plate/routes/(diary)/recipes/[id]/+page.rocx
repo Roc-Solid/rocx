@@ -1,5 +1,5 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, create_optimistic_store!, create_render_effect!, create_signal!, is_pending!, refresh!, untrack!]
+import pf.Solid exposing [create_memo!, create_optimistic_store!, create_render_effect!, create_signal!, is_pending!, refresh!, untrack!, use_context!]
 import pf.Router exposing [use_action!, use_search_params!]
 import pf.Server
 import pf.Title
@@ -8,6 +8,9 @@ import pf.Transition
 import forms.Issues
 import forms.LiveForm
 import forms.TextField
+import intl.Intl
+import intl.Language
+import ../../../../I18n
 import ../../../../Plate
 import ../../../../PlateForm
 import ../../../../Query
@@ -23,7 +26,7 @@ import ../../../../components/Unsent
 ## typing sets a signal that the memo reads, so the foods found follow the typing. The signal
 ## starts at the address's words and follows them when they change (a search sent, Back), the page
 ## kept in place (`use_search_params!`).
-meta = { title: "A recipe" }
+meta = { title: "title.recipe" }
 
 ## A recipe's id is a number: `/recipes/nope` is a 404 before the page runs (D-092, D-101).
 Params : { id : I64 }
@@ -47,6 +50,8 @@ view! = |{ params, .. }| {
 Kitchen := [].{
 	view! : { id : I64, kitchen! : () => Plate.Kitchen, search : { query! : () => Str, set_query! : Str => {} }, stale! : () => Bool } => Html
 	view! = |{ id, kitchen!, search, stale! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		{ query!, set_query! } = search
 		recipe! = || kitchen!().recipe
 		# Every form on this page posts to an endpoint, which the runtime sends with fetch (D-095),
@@ -59,7 +64,7 @@ Kitchen := [].{
 		serving! = || Plate.per_serving(whole!(), recipe!().servings)
 		weight! = || ingredients!().fold(0.0, |sum, each| sum + each.grams)
 		# The form starts at the recipe as it was first read (one read, meant), not as it is read again.
-		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_recipes_id({ id: id }), untrack!(|| [{ name: "name", value: recipe!().name }, { name: "servings", value: recipe!().servings.to_str() }, { name: "notes", value: recipe!().notes }]))
+		edit = LiveForm.filled!(PlateForm.recipe_edit, Api.post_recipes_id({ id: id }), untrack!(|| [{ name: "name", value: recipe!().name }, { name: "servings", value: recipe!().servings.to_str() }, { name: "notes", value: recipe!().notes }])).saying(|issue| I18n.issue(intl!(), issue))
 		# Each food found is a form posting here. One the endpoint refuses (grams outside 0.1 to
 		# 20,000) says why under that food's form: the latest submission's refusal, by the food it sent.
 		adding = use_action!(Api.post_recipes_id_ingredients({ id: id }))
@@ -67,33 +72,33 @@ Kitchen := [].{
 		refused! : I64 => Try(Str, [NotRefused])
 		refused! = |food|
 			match adding.error!() {
-				Ok(problem) if adding.field!("food") == food.to_str() => Ok(Kitchen.why(problem))
+				Ok(problem) if adding.field!("food") == food.to_str() => Ok(Kitchen.why(intl!(), problem))
 				_ => Err(NotRefused)
 			}
 		remove = removes.url()
 		<article class="kitchen" class:stale={stale!()}>
 			<Title>{recipe!().name} · Plate</Title>
 			<header>
-				<a class="back" href={Paths.recipes} aria-label="Back to the recipes">
+				<a class="back" href={Paths.recipes} aria-label={say!("back.recipes")}>
 					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
 				</a>
 				<div>
 					<h1>{recipe!().name}</h1>
-					<p class="quiet">{"${Servings.say(recipe!().servings)} · ${Plate.grams_label(weight!())} in all"}</p>
+					<p class="quiet">{intl!().t("recipe.in_all", [{ name: "servings", value: Text(I18n.servings(intl!(), recipe!().servings)) }, { name: "grams", value: Text(I18n.grams(intl!(), weight!())) }])}</p>
 				</div>
 			</header>
-			<section class="card totals" aria-label="A serving">
+			<section class="card totals" aria-label={say!("recipe.serving")}>
 				<div>
-					<strong>{Plate.whole(serving!().kcal)} kcal</strong>
-					<span class="quiet">a serving</span>
+					<strong>{I18n.kcal(intl!(), serving!().kcal)}</strong>
+					<span class="quiet">{say!("recipe.a_serving")}</span>
 				</div>
-				<p>{"Protein ${Plate.grams_label(serving!().protein)} · carbs ${Plate.grams_label(serving!().carbs)} · fat ${Plate.grams_label(serving!().fat)}"}</p>
-				<a class="button" href={Links.food(recipe!().food, { day: "", meal: "" })}>Add a serving to the diary</a>
+				<p>{intl!().t("macros.line", [{ name: "protein", value: Text(I18n.grams(intl!(), serving!().protein)) }, { name: "carbs", value: Text(I18n.grams(intl!(), serving!().carbs)) }, { name: "fat", value: Text(I18n.grams(intl!(), serving!().fat)) }])}</p>
+				<a class="button" href={Links.food(recipe!().food, { day: "", meal: "" })}>{say!("recipe.log")}</a>
 			</section>
 			<section class="card" aria-labelledby="ingredients">
-				<h2 id="ingredients">Ingredients</h2>
+				<h2 id="ingredients">{say!("recipe.ingredients")}</h2>
 				{match removes.error!() {
-					Ok(problem) => <p class="refused" role="alert">That wasn't removed: {Server.explain(problem)}</p>
+					Ok(problem) => <p class="refused" role="alert">{intl!().t("day.not_removed", [{ name: "why", value: Text(I18n.problem(intl!(), problem)) }])}</p>
 					Err(_) => <></>
 				}}
 				{if !ingredients!().is_empty() {
@@ -101,11 +106,11 @@ Kitchen := [].{
 						{...ingredients!().map(|each|
 							<li key={each.id} transition:in={Transition.fade}>
 								<a class="name" href={Links.food(each.food, { day: "", meal: "" })}>{each.name}</a>
-								<span class="grams">{Plate.grams_label(each.grams)}</span>
-								<span class="kcal">{"${Plate.whole(each.nutrients.kcal)} kcal"}</span>
+								<span class="grams">{I18n.grams(intl!(), each.grams)}</span>
+								<span class="kcal">{I18n.kcal(intl!(), each.nutrients.kcal)}</span>
 								<form method="post" action={remove}>
 									<input type="hidden" name="id" value={each.id} />
-									<button class="remove" type="submit" aria-label={"Take out ${each.name}"}>
+									<button class="remove" type="submit" aria-label={intl!().t("recipe.take_out", [{ name: "name", value: Text(each.name) }])}>
 										<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 									</button>
 								</form>
@@ -113,28 +118,28 @@ Kitchen := [].{
 						)}
 					</ul>
 				} else {
-					<p class="quiet">Nothing in it yet: search below for what goes in.</p>
+					<p class="quiet">{say!("recipe.nothing")}</p>
 				}}
 			</section>
 			<section class="card" aria-labelledby="add-ingredient">
-				<h2 id="add-ingredient">Add an ingredient</h2>
+				<h2 id="add-ingredient">{say!("recipe.add")}</h2>
 				<form class="search" method="get" action={Paths.recipes_id({ id: id })} role="search">
-					<label class="hidden" for="q">Search foods</label>
-					<input id="q" type="search" name="q" value={query!()} placeholder="Search: oats, milk, honey…" autocomplete="off" on:input.value={set_query!} />
-					<button class="button quiet" type="submit">Search</button>
+					<label class="hidden" for="q">{say!("search.foods")}</label>
+					<input id="q" type="search" name="q" value={query!()} placeholder={say!("recipe.placeholder")} autocomplete="off" on:input.value={set_query!} />
+					<button class="button quiet" type="submit">{say!("search")}</button>
 				</form>
-				<ul class="rows found" aria-label="Foods found">
+				<ul class="rows found" aria-label={say!("search.found")}>
 					{...kitchen!().hits.map(|hit|
 						<li key={hit.id}>
 							<form class="pick" method="post" action={add}>
 								<input type="hidden" name="food" value={hit.id.to_str()} />
 								<span class="name">
 									{Plate.full_name(hit.name, hit.brand)}
-									<span class="quiet">{"${Plate.whole(hit.kcal)} kcal / 100 g"}</span>
+									<span class="quiet">{intl!().t("search.per100", [{ name: "kcal", value: Text(I18n.kcal(intl!(), hit.kcal)) }])}</span>
 								</span>
-								<input class="grams-input" name="grams" value="100" inputmode="decimal" aria-label={"Grams of ${hit.name}"} aria-invalid={if (refused!(hit.id).is_ok()) "true" else "false"} />
+								<input class="grams-input" name="grams" value="100" inputmode="decimal" aria-label={intl!().t("recipe.grams", [{ name: "name", value: Text(hit.name) }])} aria-invalid={if (refused!(hit.id).is_ok()) "true" else "false"} />
 								<span class="unit">g</span>
-								<button class="button quiet" type="submit">Add</button>
+								<button class="button quiet" type="submit">{say!("recipe.add.button")}</button>
 							</form>
 							{match refused!(hit.id) {
 								Ok(said) => <p class="refused" role="alert">{said}</p>
@@ -145,14 +150,14 @@ Kitchen := [].{
 				</ul>
 			</section>
 			<section class="card" aria-labelledby="about">
-				<h2 id="about">About it</h2>
+				<h2 id="about">{say!("recipe.about")}</h2>
 				<form class="about" method="post" action={edit.url()} novalidate data-rocx-keep>
-					<TextField live={edit} name="name" label="Name" autocomplete="off" />
-					<TextField live={edit} name="servings" label="Servings" hint="How many it makes." />
-					<TextField live={edit} name="notes" label="Notes" hint="How it's made, or where it's from." autocomplete="off" />
-					<p class="saved" aria-live="polite">{if (edit.accepted!()) "Saved." else ""}</p>
+					<TextField live={edit} name="name" label={say!("field.name")} autocomplete="off" />
+					<TextField live={edit} name="servings" label={say!("recipes.servings")} hint={say!("recipes.servings.hint")} />
+					<TextField live={edit} name="notes" label={say!("recipe.notes")} hint={say!("recipe.notes.hint")} autocomplete="off" />
+					<p class="saved" aria-live="polite">{if (edit.accepted!()) say!("saved") else ""}</p>
 					<Unsent live={edit} />
-					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.pending!()) "Saving…" else "Save"}</button>
+					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.pending!()) say!("saving") else say!("save")}</button>
 				</form>
 			</section>
 		</article>
@@ -160,30 +165,27 @@ Kitchen := [].{
 
 	## Why an ingredient wasn't added, as the page says it: the form's issues (a 422: grams it
 	## doesn't take), or what else went wrong.
-	why : Server.Problem -> Str
-	why = |problem|
+	why : Intl, Server.Problem -> Str
+	why = |intl, problem|
 		match Issues.from_problem(problem) {
-			[] => Server.explain(problem)
-			issues => Str.join_with(issues.map(|issue| issue.message), " ")
+			[] => I18n.problem(intl, problem)
+			issues => Str.join_with(issues.map(|issue| I18n.issue(intl, issue)), " ")
 		}
-}
-
-## "1 serving", "4 servings".
-Servings := [].{
-	say : I64 -> Str
-	say = |count| if (count == 1) "1 serving" else "${count.to_str()} servings"
 }
 
 ## A recipe that isn't there: a 404.
 NoRecipe := [].{
 	view! : {} => Html
-	view! = |{}|
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		<section>
 			<HttpStatusCode code={404} />
-			<Title>No such recipe · Plate</Title>
-			<h1>There's no such recipe</h1>
-			<p><a href={Paths.recipes}>See your recipes</a></p>
+			<Title>{say!("recipe.none.title")} · Plate</Title>
+			<h1>{say!("recipe.none")}</h1>
+			<p><a href={Paths.recipes}>{say!("recipe.none.go")}</a></p>
 		</section>
+	}
 }
 
 <style>

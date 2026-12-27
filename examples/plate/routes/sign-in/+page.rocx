@@ -1,7 +1,10 @@
 import pf.Html
+import pf.Solid exposing [use_context!]
 import pf.Router exposing [use_search_params!]
 import forms.LiveForm
 import forms.TextField
+import intl.Language
+import ../../I18n
 import ../../PlateForm
 import ../../Generated/Api
 import ../../components/Unsent
@@ -11,19 +14,21 @@ import ../../components/Unsent
 ## endpoint's issue, under the field (`LiveForm`); after too many tries, the limit around the
 ## endpoint refuses before it runs (429, `Middlewares.sign_in_limit`), and the page says when to
 ## try again, over the button (`<Unsent>`).
-meta = { title: "Sign in" }
+meta = { title: "title.sign_in" }
 
 view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	say! = |key| intl!().t(key, [])
 	address = use_search_params!()
-	live = LiveForm.of!(PlateForm.password, Api.post_sign_in({}))
+	live = LiveForm.of!(PlateForm.password, Api.post_sign_in({})).saying(|issue| I18n.issue(intl!(), issue))
 	<section class="sign-in card">
 		<h1>Plate</h1>
-		<p class="quiet">This diary has a password.</p>
+		<p class="quiet">{say!("sign_in.about")}</p>
 		<form method="post" action={live.url()} novalidate>
 			<input type="hidden" name="then" value={address.get!("then") ?? ""} />
-			<TextField live={live} name="password" label="Password" type="password" autocomplete="current-password" />
+			<TextField live={live} name="password" label={say!("sign_in.password")} type="password" autocomplete="current-password" />
 			<Unsent live={live} />
-			<button class="button" type="submit" disabled={live.pending!()}>Sign in</button>
+			<button class="button" type="submit" disabled={live.pending!()}>{say!("sign_in.go")}</button>
 		</form>
 	</section>
 }

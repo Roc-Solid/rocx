@@ -123,8 +123,8 @@ AppNotes := [].{
 			kind: App,
 			path: Paths.examples_plate,
 			blurb: "A food diary for a phone",
-			summary: "A food diary for a phone: the USDA's 7,500 foods seeded into its database, packets looked up by barcode in Open Food Facts, recipes that log like foods, targets worked out from a profile, and charted trends.",
-			shows: ["Search as you type, over full-text search", "Another service called with Http.fetch!, with a stand-in for it in the tests", "Rules run on both sides: an amount's nutrients, worked out as you type", "A phone-first layout, with tabs along the bottom", "A password only when one is set, with packages/auth's sessions (90 days)"],
+			summary: "A food diary for a phone: the USDA's 7,500 foods seeded into its database, packets looked up by barcode in Open Food Facts, a photo of a meal estimated by Claude, recipes that log like foods, targets worked out from a profile, and charted trends. In English and Polish, and an Android app its own server hands out by a QR code.",
+			shows: ["Search as you type, over full-text search", "Another service called with Http.fetch!, with a stand-in for it in the tests", "Rules run on both sides: an amount's nutrients, worked out as you type", "A photo read by an AI model into a typed record (packages/ai), checked before it is logged", "Two languages with packages/intl, the database's foods too", "A phone-first layout, with tabs along the bottom", "An Android app, its APK and its updates served beside the site, with halves in Kotlin for its own elements", "A password only when one is set, with packages/auth's sessions (90 days)"],
 			shots: [
 				{ file: "diary", alt: "Today's diary on a phone: a ring of the energy eaten against the target, and the meals", caption: "Today, on a phone", phone: Bool.True },
 				{ file: "food", alt: "A food's page on a phone: the amount, what it has, and its nutrition facts", caption: "A food, its amount worked out as you type", phone: Bool.True },

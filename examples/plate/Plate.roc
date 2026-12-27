@@ -2,7 +2,8 @@ import time.Date
 import charts.Format
 
 ## Plate's rules: what a food and a diary entry are, what an amount of a food has, a day's
-## totals against its target, the targets a profile asks for, and how numbers and days are said.
+## totals against its target, and the targets a profile asks for. How each is said, in the reader's
+## language, is `I18n`'s.
 ## Plain Roc on no platform, so the server and the browser run the same functions: the food page
 ## shows what an amount has as it is typed, and the server logs the very same numbers.
 Plate := [].{
@@ -30,10 +31,12 @@ Plate := [].{
 
 	## A food, as its page shows it: where it came from (`source`), and its id there (`source_id`,
 	## an FDC id, a barcode); a recipe's page is `recipe`'s, 0 for any other food. Ids are numbers,
-	## as the database has them and the pages' paths take them.
+	## as the database has them and the pages' paths take them. `name` is the food's in the
+	## reader's language; `english`, as its source has it.
 	Food : {
 		id : I64,
 		name : Str,
+		english : Str,
 		brand : Str,
 		group : Str,
 		source : Plate.Source,
@@ -70,6 +73,40 @@ Plate := [].{
 	## A day of the diary (`GET /api/days/:day`): its entries, the days either side of it, today (in
 	## the profile's time zone), and the target.
 	Day : { day : Str, today : Str, previous : Str, next : Str, entries : List(Plate.Entry), target : Plate.Nutrients }
+
+	## A thing on a photo of a meal, as Claude estimates it: what it is, how much there is, and what
+	## that much has.
+	Guess : { name : Str, grams : Dec, kcal : Dec, protein : Dec, carbs : Dec, fat : Dec }
+
+	## A photo's estimate (`POST /api/photo`): what is on it, and what Claude says about it ("" for
+	## nothing to add).
+	Estimate : { items : List(Plate.Guess), comment : Str }
+
+	## The photo page (`GET /api/photo`): whether the server can ask Claude, today, and the meal the
+	## time of day suggests.
+	Camera : { on : Bool, today : Str, meal : Plate.Meal }
+
+	## The same thing at another weight: what it has follows.
+	regrammed : Plate.Guess, Dec -> Plate.Guess
+	regrammed = |guess, grams|
+		if guess.grams <= 0.0 {
+			{ ..guess, grams }
+		} else {
+			per = grams / guess.grams
+			{ ..guess, grams, kcal: guess.kcal * per, protein: guess.protein * per, carbs: guess.carbs * per, fat: guess.fat * per }
+		}
+
+	## What an estimate's thing has.
+	of_guess : Plate.Guess -> Plate.Nutrients
+	of_guess = |guess| { kcal: guess.kcal, protein: guess.protein, carbs: guess.carbs, fat: guess.fat }
+
+	## Whether an estimate's thing can be in a diary: named, and with amounts a plate can hold. What
+	## comes back from a page is checked with it, and so is what Claude says.
+	plausible : Plate.Guess -> Bool
+	plausible = |{ name, grams, kcal, protein, carbs, fat }| {
+		within = |x, most| x >= 0.0 and x <= most
+		!name.trim().is_empty() and name.count_utf8_bytes() <= 400 and grams > 0.0 and grams <= 5000.0 and within(kcal, 9000.0 * grams / 1000.0 + 50.0) and within(protein, grams) and within(carbs, grams) and within(fat, grams)
+	}
 
 	## Who the targets are for: what the energy a day needs is worked out from. `kcal_target` is
 	## one you set yourself, or 0 to have it worked out.
@@ -155,30 +192,21 @@ Plate := [].{
 		}
 	}
 
-	## The trends' bars of energy: a day each for a week ("Mon") or a month (the day of the month,
-	## "22"); for longer, a week each ("Nov 16", its first day), the average of its days that have
-	## something logged.
-	bars : List(Plate.Totals), U64 -> List({ label : Str, value : Dec })
-	bars = |days, range|
-		if range <= 7 {
-			days.map(|day| { label: Date.from_iso_str(day.day).map_ok(weekday) ?? day.day, value: day.kcal })
-		} else if range <= 31 {
-			days.map(|day| { label: Date.from_iso_str(day.day).map_ok(|date| date.day.to_str()) ?? day.day, value: day.kcal })
-		} else {
-			weeks = days.fold_with_index(
-				[],
-				|found, day, index|
-					if index % 7 == 0 {
-						found.append([day])
-					} else {
-						match found.last() {
-							Ok(week) => found.drop_last(1).append(week.append(day))
-							Err(ListWasEmpty) => [[day]]
-						}
-					},
-			)
-			weeks.map(|week| { label: week.first().map_ok(|day| Plate.short_day(day.day)) ?? "", value: Plate.average(week).kcal })
-		}
+	## The days in weeks, seven each from the first; the last may have fewer.
+	weeks : List(Plate.Totals) -> List(List(Plate.Totals))
+	weeks = |days|
+		days.fold_with_index(
+			[],
+			|found, day, index|
+				if index % 7 == 0 {
+					found.append([day])
+				} else {
+					match found.last() {
+						Ok(week) => found.drop_last(1).append(week.append(day))
+						Err(ListWasEmpty) => [[day]]
+					}
+				},
+		)
 
 	## What one of `servings` servings of a whole has.
 	per_serving : Plate.Nutrients, I64 -> Plate.Nutrients
@@ -195,16 +223,6 @@ Plate := [].{
 			Lunch => "lunch"
 			Dinner => "dinner"
 			Snacks => "snacks"
-		}
-
-	## A meal as the page says it: "Breakfast".
-	meal_name : Plate.Meal -> Str
-	meal_name = |meal|
-		match meal {
-			Breakfast => "Breakfast"
-			Lunch => "Lunch"
-			Dinner => "Dinner"
-			Snacks => "Snacks"
 		}
 
 	## The meal `id` names (`lunch`), as a URL, a form or the database says it.
@@ -291,14 +309,6 @@ Plate := [].{
 			Err(_) => Err(Grams)
 		}
 
-	## An amount as the diary says it: "150 g", "1 cup, chopped", "2 × 1 slice".
-	amount_label : Dec, Str, List(Plate.Portion) -> Str
-	amount_label = |count, unit, portions|
-		match Plate.portion_at(portions, unit) {
-			Ok(portion) => if (count == 1.0) portion.label else "${Format.num(count, 2)} × ${portion.label}"
-			Err(Grams) => "${Format.num(count, 1)} g"
-		}
-
 	# ---- Targets ----
 
 	## How active a day can be, in the order the goals page offers them.
@@ -319,17 +329,6 @@ Plate := [].{
 	## The activity `key` names; anything else is mostly sitting.
 	activity_of : Str -> Plate.Activity
 	activity_of = |key| Plate.activities.find_first(|each| Plate.activity_key(each) == key) ?? Sedentary
-
-	## How active a day is, as the goals page says it.
-	activity_label : Plate.Activity -> Str
-	activity_label = |activity|
-		match activity {
-			Sedentary => "Mostly sitting"
-			Light => "Lightly active (exercise 1–3 days a week)"
-			Moderate => "Moderately active (3–5 days)"
-			VeryActive => "Very active (6–7 days)"
-			ExtraActive => "Hard training or a physical job"
-		}
 
 	## What the energy the body uses at rest is multiplied by for how active a day is (the usual
 	## factors for the Mifflin–St Jeor equation).
@@ -361,16 +360,6 @@ Plate := [].{
 	goal_of : Str -> Plate.Goal
 	goal_of = |key| Plate.goals.find_first(|each| Plate.goal_key(each) == key) ?? Keep
 
-	## A goal as the goals page says it.
-	goal_label : Plate.Goal -> Str
-	goal_label = |goal|
-		match goal {
-			Lose => "Lose weight (about 0.5 kg a week)"
-			LoseSlowly => "Lose weight slowly (about 0.25 kg a week)"
-			Keep => "Keep my weight"
-			Gain => "Gain weight slowly"
-		}
-
 	## What a goal changes the energy a day by, in kcal.
 	goal_change : Plate.Goal -> Dec
 	goal_change = |goal|
@@ -396,15 +385,6 @@ Plate := [].{
 	## The sex `key` names; anything else is not said.
 	sex_of : Str -> Plate.Sex
 	sex_of = |key| Plate.sexes.find_first(|each| Plate.sex_key(each) == key) ?? Unsaid
-
-	## A sex as the goals page says it.
-	sex_label : Plate.Sex -> Str
-	sex_label = |sex|
-		match sex {
-			Female => "Female"
-			Male => "Male"
-			Unsaid => "Rather not say"
-		}
 
 	## The fewest kcal a worked-out target goes down to.
 	floor_kcal : Dec
@@ -445,47 +425,11 @@ Plate := [].{
 		{ kcal, protein: to_gram(kcal * 0.25 / 4.0), carbs: to_gram(kcal * 0.45 / 4.0), fat: to_gram(kcal * 0.30 / 9.0) }
 	}
 
-	# ---- Words ----
-
-	## A whole number, with commas between thousands: "2,150".
-	whole : Dec -> Str
-	whole = |x| {
-		rounded = Format.num(Dec.round_to(x, { step: 1.0, ties: AwayFromZero }), 0)
-		negative = rounded.starts_with("-")
-		digits = rounded.drop_prefix("-").to_utf8()
-		count = digits.len()
-		grouped = digits.fold_with_index(
-			[],
-			|out, digit, index|
-				if index > 0 and (count - index) % 3 == 0 {
-					out.append(',').append(digit)
-				} else {
-					out.append(digit)
-				},
-		)
-		"${if (negative) "-" else ""}${Str.from_utf8(grouped) ?? rounded}"
-	}
+	# ---- For the pages ----
 
 	## A number as a form field starts with it: "62", "62.5".
 	number : Dec -> Str
 	number = |x| Format.num(x, 2)
-
-	## Grams, to a tenth below 10 g and to a gram above: "0.4 g", "12 g".
-	grams_label : Dec -> Str
-	grams_label = |x| if (Dec.abs(x) < 10.0) "${Format.num(x, 1)} g" else "${Plate.whole(x)} g"
-
-	## What's left of a target: "860 kcal left", "120 kcal over", "Right on target".
-	left : Dec, Dec -> Str
-	left = |eaten, target| {
-		gap = Dec.round_to(target - eaten, { step: 1.0, ties: AwayFromZero })
-		if gap > 0.0 {
-			"${Plate.whole(gap)} kcal left"
-		} else if gap < 0.0 {
-			"${Plate.whole(-gap)} kcal over"
-		} else {
-			"Right on target"
-		}
-	}
 
 	## How much of a target is reached, as a width for a bar: "40%", at most "100%".
 	share : Dec, Dec -> Str
@@ -496,44 +440,10 @@ Plate := [].{
 			"${Format.num(Dec.min(100.0, Dec.max(0.0, part * 100.0 / all)), 1)}%"
 		}
 
-	## A day as the diary's heading says it, seen from `today` (both as `2026-11-22`): "Today",
-	## "Yesterday", "Tomorrow", "Fri, Nov 20", or "Mar 3, 2025" in another year.
-	day_label : Str, Str -> Str
-	day_label = |day, today|
-		match (Date.from_iso_str(day), Date.from_iso_str(today)) {
-			(Ok(date), Ok(now)) => {
-				days = Date.days_between(now, date)
-				if days == 0 {
-					"Today"
-				} else if days == -1 {
-					"Yesterday"
-				} else if days == 1 {
-					"Tomorrow"
-				} else if date.year == now.year {
-					"${weekday(date)}, ${Plate.short_day(day)}"
-				} else {
-					"${Plate.short_day(day)}, ${date.year.to_str()}"
-				}
-			}
-			_ => day
-		}
-
 	## Weights as a line chart's points: across by their day, to scale (days since 1970,
 	## `Date.to_days_since_epoch`), up by kg. One whose day isn't a date is left out.
 	weight_points : List(Plate.Weight) -> List({ x : Dec, y : Dec })
 	weight_points = |weights| weights.keep_oks(|weight| Date.from_iso_str(weight.day).map_ok(|date| { x: Date.to_days_since_epoch(date).to_dec(), y: weight.kg }))
-
-	## A line chart's day (days since 1970, as `weight_points` puts it) as its axis says it: "Nov 22".
-	day_at : Dec -> Str
-	day_at = |x| Plate.short_day(Date.from_days_since_epoch(Dec.round(x).to_i64_try() ?? 0).to_iso_str())
-
-	## A day without its year: "Nov 22".
-	short_day : Str -> Str
-	short_day = |day|
-		match Date.from_iso_str(day) {
-			Ok(date) => "${month_name(date.month)} ${date.day.to_str()}"
-			Err(InvalidDateFormat) => day
-		}
 
 	sources : List(Plate.Source)
 	sources = [Usda, Off, Mine, Recipe]
@@ -552,14 +462,13 @@ Plate := [].{
 	source_of : Str -> Plate.Source
 	source_of = |key| Plate.sources.find_first(|each| Plate.source_key(each) == key) ?? Mine
 
-	## Where a source's foods come from, as a food's page credits it.
+	## Where a source's foods come from, as a food's page credits it: nowhere else, for your own.
 	source_name : Plate.Source -> Str
 	source_name = |source|
 		match source {
 			Usda => "USDA FoodData Central"
 			Off => "Open Food Facts"
-			Recipe => "Your recipe"
-			Mine => "Your food"
+			Recipe | Mine => ""
 		}
 
 	## Where a food's data can be seen where it came from: its page on FoodData Central, or its
@@ -570,16 +479,6 @@ Plate := [].{
 			Usda => Ok("https://fdc.nal.usda.gov/food-details/${food.source_id}/nutrients")
 			Off => Ok("https://world.openfoodfacts.org/product/${food.source_id}")
 			Mine | Recipe => Err(None)
-		}
-
-	## A nutrient as a food's facts name it: "Saturated fat".
-	nutrient_name : Plate.Nutrient -> Str
-	nutrient_name = |nutrient|
-		match nutrient {
-			Fibre => "Fibre"
-			Sugars => "Sugars"
-			SatFat => "Saturated fat"
-			Sodium => "Sodium"
 		}
 
 	## What a nutrient is counted in: sodium in milligrams, the rest in grams.
@@ -594,13 +493,6 @@ Plate := [].{
 	full_name : Str, Str -> Str
 	full_name = |name, brand| if (brand.is_empty()) name else "${name} · ${brand}"
 }
-
-month_name : I64 -> Str
-month_name = |month| ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].get((month - 1).to_u64_wrap()) ?? ""
-
-## The day of the week's short name.
-weekday : Date -> Str
-weekday = |date| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(Date.weekday(date).to_u64_wrap()) ?? ""
 
 # The expects: `roc test main.roc` runs them.
 
@@ -623,11 +515,16 @@ broccoli = [{ label: "1 cup, chopped", grams: 76.0 }, { label: "1 stalk", grams:
 expect Plate.grams_of(1.5, "0", broccoli) == 114.0
 expect Plate.grams_of(150.0, "g", broccoli) == 150.0
 expect Plate.grams_of(2.0, "7", broccoli) == 2.0
-expect Plate.amount_label(1.0, "0", broccoli) == "1 cup, chopped"
-expect Plate.amount_label(2.0, "1", broccoli) == "2 × 1 stalk"
-expect Plate.amount_label(0.5, "1", broccoli) == "0.5 × 1 stalk"
-expect Plate.amount_label(150.0, "g", broccoli) == "150 g"
-expect Plate.amount_label(12.5, "g", broccoli) == "12.5 g"
+
+rice : Plate.Guess
+rice = { name: "Rice, cooked", grams: 200.0, kcal: 260.0, protein: 5.4, carbs: 56.0, fat: 0.6 }
+
+expect Plate.regrammed(rice, 100.0) == { name: "Rice, cooked", grams: 100.0, kcal: 130.0, protein: 2.7, carbs: 28.0, fat: 0.3 }
+expect Plate.plausible(rice)
+expect !Plate.plausible({ ..rice, name: " " })
+expect !Plate.plausible({ ..rice, grams: 0.0 })
+expect !Plate.plausible({ ..rice, kcal: 9000.0 })
+expect !Plate.plausible({ ..rice, fat: 201.0 })
 
 expect Plate.meal_of("dinner") == Dinner
 expect Plate.meal_of("elevenses") == Snacks
@@ -659,27 +556,11 @@ expect Plate.kcal_for({ ..someone, goal: Lose, activity: Sedentary }, 2026) == 1
 expect Plate.kcal_for({ ..someone, kcal_target: 2222.0 }, 2026) == 2222.0
 expect Plate.aim(someone, 2026) == { kcal: 1800.0, protein: 113.0, carbs: 203.0, fat: 60.0 }
 
-expect Plate.whole(2150.4) == "2,150"
-expect Plate.whole(999.5) == "1,000"
-expect Plate.whole(1234567.0) == "1,234,567"
-expect Plate.whole(-1500.0) == "-1,500"
-expect Plate.whole(0.0) == "0"
-expect Plate.grams_label(0.44) == "0.4 g"
-expect Plate.grams_label(12.6) == "13 g"
-expect Plate.left(1240.0, 2100.0) == "860 kcal left"
-expect Plate.left(2220.0, 2100.0) == "120 kcal over"
-expect Plate.left(2100.2, 2100.0) == "Right on target"
 expect Plate.share(50.0, 200.0) == "25%"
 expect Plate.share(300.0, 200.0) == "100%"
 expect Plate.share(1.0, 0.0) == "0%"
 
-expect Plate.day_label("2026-11-22", "2026-11-22") == "Today"
-expect Plate.day_label("2026-11-21", "2026-11-22") == "Yesterday"
-expect Plate.day_label("2026-11-23", "2026-11-22") == "Tomorrow"
-expect Plate.day_label("2026-11-20", "2026-11-22") == "Fri, Nov 20"
-expect Plate.day_label("2025-03-03", "2026-11-22") == "Mar 3, 2025"
 expect Plate.weight_points([{ day: "2026-11-20", kg: 72.4 }, { day: "2026-11-21", kg: 72.1 }, { day: "2026-11-26", kg: 71.8 }]).map(|point| point.x) == [20777.0, 20778.0, 20783.0]
 expect Plate.weight_points([{ day: "someday", kg: 70.0 }]) == []
-expect Plate.day_at(20777.0) == "Nov 20"
 expect Plate.full_name("Granola", "Acme Mills") == "Granola · Acme Mills"
 expect Plate.full_name("Granola", "") == "Granola"

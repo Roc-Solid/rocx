@@ -16,8 +16,8 @@ import Plate
 ## have, so it is read a field at a time with packages/tools' `JsonValue`.
 OpenFoodFacts := [].{
 
-	## A product, as the app keeps it.
-	Product : { name : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) }
+	## A product, as the app keeps it: `name_pl` is its Polish name, "" when it has none.
+	Product : { name : Str, name_pl : Str, brand : Str, barcode : Str, per100 : Plate.Nutrients, extras : List(Plate.Extra), portion : Try(Plate.Portion, [Missing]) }
 
 	## Where Open Food Facts answers: `OFF_URL`, or the real one.
 	base! : () => Str
@@ -30,7 +30,7 @@ OpenFoodFacts := [].{
 	## Asks Open Food Facts for the product with `barcode`.
 	lookup! : Str => Try(OpenFoodFacts.Product, [NotFound, Unreadable(Str), Unreachable(Str)])
 	lookup! = |barcode| {
-		url = "${OpenFoodFacts.base!()}/api/v2/product/${barcode}?fields=product_name,product_name_en,generic_name,brands,nutriments,serving_size,serving_quantity"
+		url = "${OpenFoodFacts.base!()}/api/v2/product/${barcode}?fields=product_name,product_name_en,product_name_pl,generic_name,brands,nutriments,serving_size,serving_quantity"
 		asked = Http.fetch!(url, { headers: [{ name: "user-agent", value: "Plate/1.0 (a Roc Solid example app)" }, { name: "accept", value: "application/json" }], timeout_ms: 10_000, max_bytes: 2_000_000 })
 		match asked {
 			Ok(answer) if answer.status == 404 => Err(NotFound)
@@ -85,6 +85,7 @@ OpenFoodFacts := [].{
 						}
 					Ok({
 						name: named,
+						name_pl: first_text(item, ["product_name_pl"]) ?? "",
 						brand: (first_text(item, ["brands"]) ?? "").split_on(",").first().map_ok(Str.trim) ?? "",
 						barcode,
 						per100: { kcal: energy, protein: amount("proteins_100g") ?? 0.0, carbs: amount("carbohydrates_100g") ?? 0.0, fat: amount("fat_100g") ?? 0.0 },
@@ -128,5 +129,7 @@ expect OpenFoodFacts.product(found_answer, "5000000000017").map_ok(|it| it.extra
 expect OpenFoodFacts.product(found_answer, "5000000000017").map_ok(|it| it.portion) == Ok(Ok({ label: "1 bowl (45 g)", grams: 45.0 }))
 expect OpenFoodFacts.product("{\"code\":\"1\",\"status\":0,\"status_verbose\":\"product not found\"}", "1") == Err(NotFound)
 expect OpenFoodFacts.product("{\"code\":\"1\",\"product\":{\"product_name\":\"Tea\",\"nutriments\":{}},\"status\":1}", "1") == Err(Unreadable("Open Food Facts doesn't say how much energy it has"))
+# Its Polish name, when Open Food Facts has one.
+expect OpenFoodFacts.product("{\"product\":{\"product_name\":\"Oats\",\"product_name_pl\":\"Płatki owsiane\",\"nutriments\":{\"energy-kcal_100g\":372}},\"status\":1}", "1").map_ok(|it| (it.name, it.name_pl)) == Ok(("Oats", "Płatki owsiane"))
 # Energy only in kJ: 1724 kJ is 412.0 kcal.
 expect OpenFoodFacts.product("{\"product\":{\"product_name\":\"Oats\",\"nutriments\":{\"energy_100g\":1724}},\"status\":1}", "1").map_ok(|it| (it.per100.kcal, it.brand, it.portion)) == Ok((412.0, "", Err(Missing)))

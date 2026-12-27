@@ -1,6 +1,6 @@
 import pf.Server
 import pf.Endpoint
-import forms.Issues
+import ../../../../../I18n
 import ../../../../../Links
 import ../../../../../PlateForm
 import ../../../../../Query
@@ -18,7 +18,7 @@ post! = |{ request, body, .. }| {
 	food = body
 	taken = if (food.barcode.is_empty()) Bool.False else Store.by_barcode!(food.barcode)? != Missing
 	if taken {
-		Err(Issues.refusal([{ field: "barcode", code: Custom("taken", "Another food has this barcode"), message: "Another food has this barcode" }]))
+		Err(I18n.refused("barcode", "barcode-taken"))
 	} else {
 		per = |amount| amount * 100.0 / food.per
 		extras =
@@ -33,6 +33,7 @@ post! = |{ request, body, .. }| {
 			Store.add_food!({
 				source: Mine,
 				name: food.name,
+				name_pl: "",
 				brand: food.brand,
 				barcode: food.barcode,
 				per100: { kcal: per(food.kcal), protein: per(food.protein), carbs: per(food.carbs), fat: per(food.fat) },

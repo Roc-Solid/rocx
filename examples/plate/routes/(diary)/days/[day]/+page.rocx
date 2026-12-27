@@ -1,8 +1,9 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, is_pending!, refresh!]
+import pf.Solid exposing [create_memo!, is_pending!, refresh!, use_context!]
 import pf.Server
 import pf.Title
 import pf.HttpStatusCode
+import intl.Language
 import ../../../../Plate
 import ../../../../Generated/Api
 import ../../../../Generated/Paths
@@ -11,7 +12,7 @@ import ../../../../components/Unread
 
 ## A day of the diary other than today (`/days/2026-11-21`): the same `Diary`, its data its own
 ## URL's. An address that isn't a day is a 404 of its own; a day that can't be read says why.
-meta = { title: "A day" }
+meta = { title: "title.day" }
 
 view! = |{ params, .. }| {
 	read = Api.get_days_day({ day: params.day })
@@ -27,11 +28,14 @@ view! = |{ params, .. }| {
 ## An address that isn't a day of the diary: a 404.
 NotADay := [].{
 	view! : {} => Html
-	view! = |{}|
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		<section>
 			<HttpStatusCode code={404} />
-			<Title>No such day · Plate</Title>
-			<h1>That isn't a day</h1>
-			<p><a href={Paths.root}>Go to today</a></p>
+			<Title>{say!("day.none.title")} · Plate</Title>
+			<h1>{say!("day.none")}</h1>
+			<p><a href={Paths.root}>{say!("day.none.go")}</a></p>
 		</section>
+	}
 }

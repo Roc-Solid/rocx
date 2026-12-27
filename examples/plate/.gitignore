@@ -4,3 +4,11 @@ components/*.roc
 Generated/
 # The tests' builds (packages/testing's buildForTests), and `rocx generate --client`'s copy
 build/
+# The Android app and its updates over the air, built for each release (`just plate-release`)
+static/android/
+static/updates/
+# Secrets: the server's (`.env`) and a release's (`.env.deploy`); only their examples are committed
+.env
+.env.*
+!.env.example
+!.env.deploy.example

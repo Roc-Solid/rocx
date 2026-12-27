@@ -1,0 +1,25 @@
+# Plate on a server of yours, with Docker Compose (or anything that runs a compose file), behind a
+# proxy that speaks HTTPS: one container, its diary a SQLite file on the `data` volume.
+#
+# `just plate-release https://plate.example.com` makes the image and says how to load it. The
+# settings are the environment's, or a `.env` beside this file (`../.env.example` lists them).
+services:
+  plate:
+    image: plate:${PLATE_RELEASE:?the tag that just plate-release printed}
+    # Loaded by hand (docker load), never pulled.
+    pull_policy: never
+    restart: unless-stopped
+    # For the proxy on the same machine alone.
+    ports: ["127.0.0.1:${PLATE_PORT:-8190}:8080"]
+    volumes: ["data:/app/data"]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?where Plate is, https://plate.example.com}
+      # Required here: without one, anyone who finds the address reads and writes the diary.
+      PLATE_PASSWORD: ${PLATE_PASSWORD:?a password of yours}
+      # Empty: the photo page says photos are off.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # The release beside this server, whose APK the phone page offers.
+      PLATE_RELEASE: ${PLATE_RELEASE}
+
+volumes:
+  data:

@@ -1,41 +1,44 @@
 import pf.Html
 import testing.Dom
+import intl.Intl
+import ../I18n
 import ../Plate
 
-## A food's nutrition facts: what 100 g has, and what the amount chosen has, side by side; the
+## A food's nutrition facts: what 100 g has, and what the amount chosen has, side by side, in `intl`'s language; the
 ## nutrients its data doesn't give aren't listed, rather than shown as 0. Pure.
 Facts := [].{
-	view : { food : Plate.Food, grams : Dec } -> Html
-	view = |{ food, grams }| {
+	view : { intl : Intl, food : Plate.Food, grams : Dec } -> Html
+	view = |{ intl, food, grams }| {
+		say = |key| intl.t(key, [])
 		got = Plate.scaled(food.per100, grams)
 		times = grams / 100.0
 		<table class="facts">
-			<caption>Nutrition facts</caption>
+			<caption>{say("facts.caption")}</caption>
 			<thead>
 				<tr>
-					<th scope="col"><span class="hidden">Nutrient</span></th>
+					<th scope="col"><span class="hidden">{say("facts.nutrient")}</span></th>
 					<th scope="col">100 g</th>
-					<th scope="col">{Plate.grams_label(grams)}</th>
+					<th scope="col">{I18n.grams(intl, grams)}</th>
 				</tr>
 			</thead>
 			<tbody>
 				<tr class="energy">
-					<th scope="row">Energy</th>
-					<td>{Plate.whole(food.per100.kcal)} kcal</td>
-					<td>{Plate.whole(got.kcal)} kcal</td>
+					<th scope="row">{say("facts.energy")}</th>
+					<td>{I18n.kcal(intl, food.per100.kcal)}</td>
+					<td>{I18n.kcal(intl, got.kcal)}</td>
 				</tr>
-				{Facts.row({ kind: Macro, name: "Protein", per100: food.per100.protein, eaten: got.protein, unit: Grams })}
-				{Facts.row({ kind: Macro, name: "Carbohydrate", per100: food.per100.carbs, eaten: got.carbs, unit: Grams })}
-				{Facts.row({ kind: Macro, name: "Fat", per100: food.per100.fat, eaten: got.fat, unit: Grams })}
-				{...food.extras.map(|extra| Facts.row({ kind: Extra, name: Plate.nutrient_name(extra.nutrient), per100: extra.amount, eaten: extra.amount * times, unit: Plate.nutrient_unit(extra.nutrient) }))}
+				{Facts.row(intl, { kind: Macro, name: say("protein"), per100: food.per100.protein, eaten: got.protein, unit: Grams })}
+				{Facts.row(intl, { kind: Macro, name: say("facts.carbs"), per100: food.per100.carbs, eaten: got.carbs, unit: Grams })}
+				{Facts.row(intl, { kind: Macro, name: say("fat"), per100: food.per100.fat, eaten: got.fat, unit: Grams })}
+				{...food.extras.map(|extra| Facts.row(intl, { kind: Extra, name: I18n.nutrient(intl, extra.nutrient), per100: extra.amount, eaten: extra.amount * times, unit: Plate.nutrient_unit(extra.nutrient) }))}
 			</tbody>
 		</table>
 	}
 
 	## A nutrient's row: per 100 g, and in the amount. A macronutrient's stands out; another's is
 	## set in under them.
-	row : { kind : [Macro, Extra], name : Str, per100 : Dec, eaten : Dec, unit : Plate.Unit } -> Html
-	row = |{ kind, name, per100, eaten, unit }|
+	row : Intl, { kind : [Macro, Extra], name : Str, per100 : Dec, eaten : Dec, unit : Plate.Unit } -> Html
+	row = |intl, { kind, name, per100, eaten, unit }|
 		<tr class={
 			match kind {
 				Macro => "macro"
@@ -43,16 +46,16 @@ Facts := [].{
 			}
 		}>
 			<th scope="row">{name}</th>
-			<td>{Facts.amount(per100, unit)}</td>
-			<td>{Facts.amount(eaten, unit)}</td>
+			<td>{Facts.amount(intl, per100, unit)}</td>
+			<td>{Facts.amount(intl, eaten, unit)}</td>
 		</tr>
 
 	## An amount and its unit: "12 g", "0.4 g", "320 mg".
-	amount : Dec, Plate.Unit -> Str
-	amount = |x, unit|
+	amount : Intl, Dec, Plate.Unit -> Str
+	amount = |intl, x, unit|
 		match unit {
-			Grams => Plate.grams_label(x)
-			Milligrams => "${Plate.whole(x)} mg"
+			Grams => I18n.grams(intl, x)
+			Milligrams => "${I18n.whole(intl, x)} mg"
 		}
 
 	<style>
@@ -112,6 +115,7 @@ banana : Plate.Food
 banana = {
 	id: 1,
 	name: "Bananas, raw",
+	english: "Bananas, raw",
 	brand: "",
 	group: "Fruits and Fruit Juices",
 	source: Usda,
@@ -123,7 +127,7 @@ banana = {
 }
 
 table : Dec -> Dom
-table = |grams| Dom.parse(Html.to_str(Facts.view({ food: banana, grams })))
+table = |grams| Dom.parse(Html.to_str(Facts.view({ intl: I18n.english, food: banana, grams })))
 
 expect table(118.0).contains(Text("105 kcal"))
 expect table(118.0).contains(Text("3.1 g"))

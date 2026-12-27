@@ -1,6 +1,7 @@
 import pf.Server
 import pf.Endpoint
 import time.Date
+import ../../../../../I18n
 import ../../../../../Links
 import ../../../../../Plate
 import ../../../../../PlateForm
@@ -10,8 +11,8 @@ import ../../../../../Store
 ## suggests, which the page's form starts at unless its address says another. The id is a number
 ## (`params : { id : I64 }`, D-092): a path whose part isn't one is a 404 before this runs.
 get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Plate.Pick, Endpoint.Refusal)
-get! = |{ params, .. }| {
-	food = Store.food!(params.id)?
+get! = |{ request, params, .. }| {
+	food = Store.food!(I18n.language(I18n.of_request(request)), params.id)?
 	today = Store.today!()?
 	meal = Store.meal_now!()?
 	Ok({ food, today, meal })
@@ -25,9 +26,9 @@ post_body = PlateForm.amount
 ## on to that day of the diary; or the form's issues (422), shown under its fields. What the amount
 ## has is worked out from the food as it is now, and kept with the entry (`Store.log!`).
 post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.Amount } => Try(Server.Response, Endpoint.Refusal)
-post! = |{ params, body, .. }| {
+post! = |{ request, params, body, .. }| {
 	day = Date.to_iso_str(body.day)
-	_ = Store.log!({ food: params.id, day, meal: body.meal, count: body.amount, unit: body.unit })?
+	_ = Store.log!(I18n.of_request(request), { food: params.id, day, meal: body.meal, count: body.amount, unit: body.unit })?
 	today = Store.today!()?
 	Ok(Server.redirect(Links.diary(day, today)))
 }

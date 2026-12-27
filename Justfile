@@ -901,6 +901,62 @@ examples *names: server-host web-host
         exit 1
     fi
 
+# Plate to deploy at a host of yours (`just plate-release https://plate.example.com`): its Android app
+# and the app's update over the air, signed with Plate's keys (examples/plate/.env.deploy, whose
+# .example says how they are made) and written into static/, then the image with both beside the server
+# (examples/plate/build/), for arm64 or, with `x64musl` after the address, x64. It says what to do with
+# it; it deploys nothing. The host's newest update is fetched first, so a phone half way through taking
+# it still finds its files; `--first` says nothing is deployed there yet. Refused: a tree with changes (the release is named by its commit), an APK
+# signed with the debug key, and anything that holds this machine's home directory.
+[arg("first", long="first", value="yes")]
+plate-release origin target="arm64musl" first="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    origin="{{ trim_end_match(origin, "/") }}"
+    case "$origin" in https://*) ;; *) echo "just plate-release: an https:// address, such as https://plate.example.com" >&2; exit 2 ;; esac
+    if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        echo "Commit first: the release is named by the commit it is built from." >&2
+        exit 1
+    fi
+    tag=$(git rev-parse --short=12 HEAD)
+    plate=examples/plate
+    if [ -f "$plate/.env.deploy" ]; then set -a; source "$plate/.env.deploy"; set +a; fi
+    for name in ROCX_ANDROID_KEYSTORE ROCX_ANDROID_KEYSTORE_PASSWORD ROCX_UPDATES_KEY; do
+        if [ -z "${!name:-}" ]; then echo "$name must be set in $plate/.env.deploy (.env.deploy.example says how it is made)" >&2; exit 1; fi
+    done
+    rocx="{{ rocx }}"
+    tmp=$(mktemp -d)
+    built=""
+    trap 'rm -rf "$tmp"; if [ -z "$built" ]; then rm -rf "$plate/static/android" "$plate/static/updates"; fi' EXIT
+    rm -rf "$plate/static/android" "$plate/static/updates"
+    mkdir -p "$plate/static/android" "$plate/static/updates" "$plate/build"
+    if [ -z "{{ first }}" ] && ! node "$plate/deploy/fetch-updates.mjs" "$origin/updates" "$plate/static/updates"; then
+        echo "The updates at $origin can't be read. Nothing deployed there yet? Then: just plate-release $origin --first" >&2
+        exit 1
+    fi
+    "$rocx" build "$plate" --android --update
+    "$rocx" build "$plate" --android --shrink --origin "$origin" --out "$plate/static/android/plate.apk" 2>&1 | tee "$tmp/said"
+    if ! grep -q "signed by the app's release key" "$tmp/said"; then
+        echo "Not kept: the APK isn't signed with Plate's own key." >&2
+        exit 1
+    fi
+    # What is packed is looked into: nothing of this machine goes to anyone's phone.
+    mkdir "$tmp/open"
+    unzip -q "$plate/static/android/plate.apk" -d "$tmp/open/apk"
+    for file in "$plate"/static/updates/files/*; do gunzip -c < "$file" > "$tmp/open/$(basename "$file")"; done
+    leaks=$(grep -rlF "${HOME:?}" "$tmp/open" || true)
+    if [ -n "$leaks" ]; then
+        printf "Not kept: these hold this machine's home directory:\n%s\n" "$leaks" >&2
+        exit 1
+    fi
+    "$rocx" build "$plate" --image --target "{{ target }}" --tag "plate:$tag" --out "$plate/build/plate-$tag.tar"
+    built=yes
+    echo
+    echo "Plate $tag for $origin: $plate/build/plate-$tag.tar"
+    echo "On the server, with $plate/deploy/compose.yml and its .env ($plate/.env.example):"
+    echo "  docker load < plate-$tag.tar"
+    echo "  PLATE_RELEASE=$tag docker compose -f compose.yml up -d"
+
 # Every example app, and every package's example (or the ones named: `just examples-release journal
 # packages/auth/example`), as it is deployed: `rocx build` (its server --opt=speed with the database
 # engine its program names, its browser's wasm --opt=size), then its node tests against a server

@@ -3,14 +3,15 @@
 // Zen or Firefox). The app is built once (rocx build, the browser's wasm, the server), and started
 // against a SQLite file of the tests' own, which its migrations make and fill with the USDA's foods;
 // each engine's browser tests have a server and a file of their own (a diary each). Open Food Facts
-// is a stand-in on a local port (`OFF_URL`), so no test leaves the machine. No database server is
-// needed.
+// and Anthropic's API are stand-ins on local ports (`OFF_URL`, `ANTHROPIC_BASE_URL`), so no test leaves
+// the machine. No database server is needed.
 //
 //   node --test 'examples/plate/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { KEY, standIn } from "../../../packages/ai/example/test/stand-in.mjs";
 import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
 
 let db;
@@ -284,7 +285,7 @@ test("a recipe: its ingredients make a food, and a serving is logged like one", 
 	const tooMuch = await person.post(`/api/recipes/${id}/ingredients`, { food: milk.id, grams: "99999" });
 	assert.equal(tooMuch.status, 303);
 	const told = await tooMuch.follow();
-	assert.match(told.dom.getByRole("alert").text, /^Enter 20000 or less$/);
+	assert.match(told.dom.getByRole("alert").text, /^Enter 20,000 or less$/);
 	assert.equal(told.dom.getByRole("textbox", { name: `Grams of ${milk.name}` }).attr("aria-invalid"), "true");
 	const kitchen = await person.read(`/api/recipes/${id}`);
 	assert.deepEqual(kitchen.recipe.ingredients.map((each) => each.grams), [80, 300]);
@@ -332,7 +333,7 @@ test("a day, a food or a recipe that can't be read says so: the database's failu
 		const page = await person.get(path);
 		assert.equal(page.status, 500, path);
 		page.dom.getByRole("heading", { level: 1, name: "This can't be shown just now" });
-		assert.equal(page.dom.getByRole("alert").text, "Internal server error");
+		assert.equal(page.dom.getByRole("alert").text, "The server couldn't do that. Try again in a moment.");
 	};
 	// The tables each reads, out of reach for a moment.
 	await db.sql`alter table portions rename to portions_away`;
@@ -419,6 +420,159 @@ test("trends: each day of the range, an average day, and weights", async () => {
 	assert.match(line.attr("d"), /^M48,[\d.]+C.* 143\.33,[\d.]+C.* 620,[\d.]+$/);
 	assert.ok(weight.text.includes(short(shifted(now, -6))) && weight.text.includes(short(now)), weight.text);
 	await person.submit("/api/weights", { day: now, kg: "70" });
+});
+
+/** What a Polish browser asks with. */
+const polish = { "accept-language": "pl-PL,pl;q=0.9,en;q=0.5" };
+
+test("in Polish: the pages, the foods' names and portions, and a search with or without Polish letters", async () => {
+	const person = app.client({ headers: polish });
+	const page = await person.get("/add?q=banan&meal=lunch");
+	assert.match(page.text, /<html[^>]* lang="pl">/);
+	page.dom.getByRole("heading", { level: 1, name: "Dodaj do obiadu" });
+	const bananas = await found(person, "banany surowo");
+	assert.equal(bananas.name, "Banany, na surowo");
+	// The same food as in English, whose reader finds it by its own name only.
+	assert.equal(bananas.id, (await found(app.client(), "bananas raw")).id);
+	assert.equal((await app.client().read("/api/add?q=banany")).hits.length, 0);
+	for (const asked of ["masło", "maslo", "MASŁO"]) assert.match((await found(person, asked)).name, /^Masło/, asked);
+	// What begins with the word comes before what only has it; a food with no Polish name is found still.
+	assert.match((await found(person, "ser")).name, /^Ser /);
+	assert.ok((await person.read("/api/add?q=lifeway")).hits.length > 0);
+	const food = await person.get(`/foods/${bananas.id}`);
+	food.dom.getByRole("table", { name: "Wartości odżywcze" });
+	assert.ok(food.dom.getByRole("link", { name: "USDA FoodData Central" }).parent.text.includes("Bananas, raw"), "the name its source has");
+	const pick = await person.read(`/api/foods/${bananas.id}`);
+	const day = shifted(await today(person), -30);
+	await person.get(`/foods/${bananas.id}`);
+	const logged = await person.post(`/api/foods/${bananas.id}`, { amount: "1.5", unit: "0", meal: "lunch", day });
+	const [row] = await db.sql`select name, amount from entries where day = ${day}`;
+	assert.deepEqual(row, { name: "Banany, na surowo", amount: `1,5 × ${pick.food.portions[0].label}` });
+	assert.ok((await logged.follow()).dom.getByRole("region", { name: "Obiad" }).text.includes("Banany, na surowo"));
+	// A form's issues, and an endpoint's own refusal.
+	await person.get("/barcode");
+	const short = await person.post("/api/barcode", { barcode: "123" });
+	assert.ok((await short.follow()).text.includes("Kod kreskowy ma od 8 do 14 cyfr"));
+	await person.get("/barcode");
+	assert.ok((await (await person.post("/api/barcode", { barcode: "4006381333931" })).follow()).text.includes("Open Food Facts nie zna tego kodu"));
+});
+
+test("the language picked is kept, over the browser's own", async () => {
+	const person = app.client({ headers: polish });
+	assert.equal(await person.read("/api/locale"), "pl");
+	const picked = await person.json("/api/locale", { tag: "en" });
+	assert.equal(picked.status, 204);
+	assert.equal(person.cookies.get("locale"), "en");
+	(await person.get("/")).dom.getByRole("heading", { level: 1, name: "Today" });
+	assert.equal((await person.json("/api/locale", { tag: "no such tag" })).status, 400);
+});
+
+/** A one-pixel PNG. */
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+/** What Claude says of a photo, in these tests: two things, and one that can't be. */
+const plateful = {
+	items: [
+		{ name: "Ryż, ugotowany", grams: 200, kcal: 260, protein: 5.4, carbs: 56, fat: 0.6 },
+		{ name: "Kurczak, smażony", grams: 150, kcal: 330, protein: 40, carbs: 5, fat: 16 },
+		{ name: "Sos", grams: 20, kcal: 90000, protein: 0, carbs: 0, fat: 0 },
+	],
+	comment: "Nie widać, ile jest tłuszczu.",
+};
+
+/** A photo sent as the page sends one. */
+function sendPhoto(person, bytes, note = "") {
+	const form = new FormData();
+	form.set("photo", new File([bytes], "photo.png", { type: "image/png" }));
+	form.set("note", note);
+	return person.request("/api/photo", { method: "POST", headers: { accept: "application/json", "x-rocx-submission": "1" }, body: form });
+}
+
+test("a photo: Claude's estimate, checked, then logged as it was left", async () => {
+	const api = await standIn();
+	const file = testSqlite();
+	const server = await startServer(built.server, { statics: built.statics, database: file.url, env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: api.url } });
+	try {
+		const person = server.client({ headers: polish });
+		(await person.get("/photo?meal=dinner")).dom.getByText("Zrób zdjęcie");
+		api.turn({ blocks: [{ type: "text", text: JSON.stringify(plateful) }] });
+		const estimated = await sendPhoto(person, pixel, "smażone na maśle");
+		assert.equal(estimated.status, 200);
+		const estimate = JSON.parse(estimated.text);
+		assert.deepEqual(estimate.items.map((item) => item.name), ["Ryż, ugotowany", "Kurczak, smażony"], "what no plate can hold is left out");
+		// What Claude was sent: the photo, what it is by its bytes, the note, and the language to answer in.
+		const [{ body }] = api.requests;
+		const [image, question] = body.messages[0].content;
+		assert.equal(image.source.media_type, "image/png");
+		assert.equal(image.source.data, pixel.toString("base64"));
+		assert.match(question.text, /smażone na maśle/);
+		assert.match(JSON.stringify(body.system), /in Polish/);
+		// Nothing is logged until it is added.
+		const day = await today(person);
+		assert.equal((await person.read("/api")).entries.length, 0);
+		await person.get("/photo");
+		const added = await person.post("/api/estimate", { day, meal: "dinner", items: JSON.stringify(estimate.items) });
+		assert.equal(added.status, 303);
+		assert.equal(added.location, "/");
+		const page = await added.follow();
+		assert.ok(page.dom.getByRole("region", { name: "Kolacja" }).text.includes("Kurczak, smażony"));
+		assert.deepEqual(await file.sql`select food_id, amount, kcal from entries order by id`, [
+			{ food_id: null, amount: "200 g", kcal: 260 },
+			{ food_id: null, amount: "150 g", kcal: 330 },
+		]);
+		// Numbers no plate can hold, from a page or from anyone, log nothing.
+		assert.equal((await person.submit("/api/estimate", { day, meal: "dinner", items: JSON.stringify(plateful.items) })).status, 422);
+		assert.equal((await person.submit("/api/estimate", { day, meal: "dinner", items: "soup" })).status, 422);
+		// What isn't a photo is never sent on; a failure at Claude's says so, and not why.
+		assert.match((await sendPhoto(person, Buffer.from("<svg/>"))).text, /photo-kind/);
+		assert.match((await sendPhoto(person, Buffer.concat([pixel, Buffer.alloc(3_750_000)]))).text, /photo-large/);
+		assert.equal(api.requests.length, 1);
+		api.fail(400, "invalid_request_error", "a reason for the log");
+		const failed = await sendPhoto(person, pixel);
+		assert.equal(failed.status, 422);
+		assert.match(failed.text, /photo-failed/);
+		assert.doesNotMatch(failed.text, /a reason for the log/);
+		// Each costs money: past twenty at once, no more for a while (five are counted above).
+		let last;
+		for (let sent = 0; sent < 17; sent += 1) last = await sendPhoto(person, Buffer.from("<svg/>"));
+		assert.equal(last.status, 429);
+	} finally {
+		await server.stop();
+		await file.drop();
+		api.close();
+	}
+});
+
+test("without a key for Claude the server runs, and the photo page says photos are off", async () => {
+	const person = app.client();
+	const page = await person.get("/photo");
+	page.dom.getByText(/^Photos aren't set up on this server/);
+	assert.ok(!page.dom.queryByText("Take a photo"));
+	assert.match((await sendPhoto(person, pixel)).text, /photo-off/);
+});
+
+test("the phone app's page: a code for its address when the server has the app, for anyone", async () => {
+	const none = app.client();
+	(await none.get("/phone")).dom.getByText("This server has no Android app beside it yet.");
+	assert.equal((await none.get("/phone/android")).status, 404);
+	const server = await startServer(built.server, { statics: built.statics, database: db.url, env: { PLATE_RELEASE: "abc123", PUBLIC_URL: "https://plate.example.com", PLATE_PASSWORD: "open sesame" } });
+	try {
+		const person = server.client();
+		const page = await person.get("/phone");
+		assert.equal(page.status, 200, "outside the password");
+		page.dom.getByRole("img", { name: "The address of Plate's Android app, as a QR code" });
+		assert.equal(page.dom.getByRole("link", { name: "Download for Android" }).attr("href"), "https://plate.example.com/phone/android");
+		const sent = await person.get("/phone/android");
+		assert.equal(sent.status, 302);
+		assert.equal(sent.location, "/android/plate.apk?v=abc123");
+		assert.deepEqual(await person.read("/api/health"), { database: true });
+		// The app itself has nothing to download.
+		const inside = await server.client({ headers: { "user-agent": "rocx-native" } }).get("/phone");
+		inside.dom.getByText("You're in it.");
+		assert.ok(!inside.dom.queryByRole("link", { name: "Download for Android" }));
+	} finally {
+		await server.stop();
+	}
 });
 
 test("with PLATE_PASSWORD set, the diary is for whoever signs in", async () => {
@@ -588,6 +742,72 @@ eachEngine("in a browser", { parallel: true }, (engine) => {
 		assert.ok(!requested.includes("/trends"), requested.join(" "));
 		assert.deepEqual(tab.errors, []);
 		await tab.close();
+	});
+
+	test("a language picked on Goals changes the page where it is, and the foods' names", async () => {
+		const tab = await browser.open(`${app.url}/goals`);
+		await tab.findByRole("heading", { level: 1, name: "Goals" });
+		await tab.page.eval("const pick = document.querySelector('#language'); pick.value = 'pl'; pick.dispatchEvent(new Event('input', { bubbles: true })); pick.dispatchEvent(new Event('change', { bubbles: true })); 0");
+		await tab.findByRole("heading", { level: 1, name: "Cele" });
+		assert.equal(await tab.page.eval("document.documentElement.lang"), "pl");
+		await tab.goto(`${app.url}/add`);
+		await (await tab.findByLabelText("Szukaj produktów")).fill("banany surowo");
+		await tab.findByRole("link", { name: /^Banany, na surowo/ });
+		await tab.goto(`${app.url}/goals`);
+		await tab.findByRole("heading", { level: 1, name: "Cele" });
+		await tab.page.eval("const back = document.querySelector('#language'); back.value = 'en'; back.dispatchEvent(new Event('change', { bubbles: true })); 0");
+		await tab.findByRole("heading", { level: 1, name: "Goals" });
+	});
+
+	test("a photo is made small, estimated, changed and added", async () => {
+		const api = await standIn();
+		const file = testSqlite();
+		const server = await startServer(built.server, { statics: built.statics, database: file.url, env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: api.url } });
+		try {
+			const tab = await browser.open(`${server.url}/photo?meal=lunch`);
+			await tab.findByRole("heading", { level: 1, name: "A photo of your meal" });
+			await until(() => tab.page.eval("Boolean(window.__rocxReady)"), { what: "the page to be ready" });
+			api.turn({ blocks: [{ type: "text", text: JSON.stringify({ ...plateful, items: plateful.items.slice(0, 2) }) }] });
+			// A big picture chosen from the gallery's input.
+			await tab.page.eval(`(async () => {
+				const canvas = document.createElement("canvas");
+				canvas.width = 4000; canvas.height = 3000;
+				const pen = canvas.getContext("2d");
+				pen.fillStyle = "tomato"; pen.fillRect(0, 0, 4000, 3000);
+				const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
+				const files = new DataTransfer();
+				files.items.add(new File([blob], "IMG_1.png", { type: "image/png" }));
+				const input = document.querySelectorAll("plate-photo input")[1];
+				input.files = files.files;
+				input.dispatchEvent(new Event("change", { bubbles: true }));
+				return 0;
+			})()`);
+			await tab.findByRole("img", { name: "Your photo" });
+			// It shows: the picked file's own picture, drawn.
+			await until(async () => (await tab.page.eval(`document.querySelector("img.shot").naturalWidth`)) > 0, { what: "the photo to show" });
+			await (await tab.getByRole("button", { name: "Estimate it" })).click();
+			const rice = await tab.findByLabelText("Grams of Ryż, ugotowany");
+			await tab.findByText("590 kcal");
+			const sent = Buffer.from(api.requests[0].body.messages[0].content[0].source.data, "base64");
+			assert.equal(api.requests[0].body.messages[0].content[0].source.media_type, "image/jpeg");
+			// A JPEG's size, from its frame header: 1,568 on the longer side.
+			let at = 2;
+			while (sent[at + 1] < 0xc0 || sent[at + 1] > 0xc2) at += 2 + sent.readUInt16BE(at + 2);
+			assert.deepEqual([sent.readUInt16BE(at + 7), sent.readUInt16BE(at + 5)], [1568, 1176]);
+			// Half the rice, and no chicken.
+			await rice.fill("100");
+			await (await tab.getByRole("button", { name: "Leave out Kurczak, smażony" })).click();
+			await tab.waitFor((dom) => dom.queryAllByText("130 kcal").length === 2);
+			await (await tab.getByRole("button", { name: "Add to Lunch" })).click();
+			await landed(tab, "/");
+			await tab.findByRole("heading", { level: 1, name: "Today" });
+			assert.deepEqual(await file.sql`select meal, name, grams, kcal from entries`, [{ meal: "lunch", name: "Ryż, ugotowany", grams: 100, kcal: 130 }]);
+			await tab.close();
+		} finally {
+			await server.stop();
+			await file.drop();
+			api.close();
+		}
 	});
 
 	test("an entry taken off goes at once, and from the database", async () => {

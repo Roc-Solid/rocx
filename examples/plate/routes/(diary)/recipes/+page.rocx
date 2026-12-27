@@ -1,7 +1,10 @@
 import pf.Html
-import pf.Solid exposing [create_memo!]
+import pf.Solid exposing [create_memo!, use_context!]
 import forms.LiveForm
 import forms.TextField
+import intl.Intl
+import intl.Language
+import ../../../I18n
 import ../../../Plate
 import ../../../PlateForm
 import ../../../Generated/Api
@@ -11,35 +14,37 @@ import ../../../components/Unsent
 ## Your recipes: each with what a serving has, and a form that starts a new one. A recipe is
 ## logged like any food (searches find it, by its name): a serving is its ingredients' weight
 ## shared by its servings.
-meta = { title: "Recipes" }
+meta = { title: "title.recipes" }
 
 view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	say! = |key| intl!().t(key, [])
 	read = Api.get_recipes({})
 	recipes! = create_memo!(|| read.read!())
-	live = LiveForm.filled!(PlateForm.recipe, Api.post_recipes({}), [{ name: "servings", value: "2" }])
+	live = LiveForm.filled!(PlateForm.recipe, Api.post_recipes({}), [{ name: "servings", value: "2" }]).saying(|issue| I18n.issue(intl!(), issue))
 	<section class="recipes">
-		<h1>Recipes</h1>
+		<h1>{say!("title.recipes")}</h1>
 		{if !recipes!().is_empty() {
-			<ul class="cards" aria-label="Recipes">
+			<ul class="cards" aria-label={say!("title.recipes")}>
 				{...recipes!().map(|recipe|
 					<li key={recipe.id}>
 						<a class="card recipe" href={Paths.recipes_id({ id: recipe.id })}>
 							<span class="name">{recipe.name}</span>
-							<span class="quiet">{Cards.about(recipe)}</span>
+							<span class="quiet">{Cards.about(intl!(), recipe)}</span>
 						</a>
 					</li>
 				)}
 			</ul>
 		} else {
-			<p class="quiet">No recipes yet. Make one below: name it, then add what goes into it.</p>
+			<p class="quiet">{say!("recipes.none")}</p>
 		}}
 		<section class="card new" aria-labelledby="new-recipe">
-			<h2 id="new-recipe">A new recipe</h2>
+			<h2 id="new-recipe">{say!("recipes.new")}</h2>
 			<form method="post" action={live.url()} novalidate>
-				<TextField live={live} name="name" label="Name" autocomplete="off" />
-				<TextField live={live} name="servings" label="Servings" hint="How many it makes." />
+				<TextField live={live} name="name" label={say!("field.name")} autocomplete="off" />
+				<TextField live={live} name="servings" label={say!("recipes.servings")} hint={say!("recipes.servings.hint")} />
 				<Unsent live={live} />
-				<button class="button" type="submit" disabled={live.pending!()}>Make it</button>
+				<button class="button" type="submit" disabled={live.pending!()}>{say!("recipes.make")}</button>
 			</form>
 		</section>
 	</section>
@@ -47,13 +52,12 @@ view! = |_| {
 
 ## What a recipe's card says.
 Cards := [].{
-	about : Plate.Card -> Str
-	about = |recipe|
+	about : Intl, Plate.Card -> Str
+	about = |intl, recipe|
 		if recipe.ingredients == 0 {
-			"No ingredients yet"
+			intl.t("recipes.empty", [])
 		} else {
-			servings = if (recipe.servings == 1) "1 serving" else "${recipe.servings.to_str()} servings"
-			"${Plate.whole(recipe.kcal)} kcal a serving · ${servings}"
+			intl.t("recipes.card", [{ name: "kcal", value: Text(I18n.kcal(intl, recipe.kcal)) }, { name: "servings", value: Text(I18n.servings(intl, recipe.servings)) }])
 		}
 }
 

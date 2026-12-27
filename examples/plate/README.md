@@ -3,14 +3,18 @@
 A food diary, built with Roc Solid. You log what you eat to a day's four meals, and see the day's
 energy against a target, with protein, carbohydrate and fat beside it. Foods come from three places:
 the USDA's reference foods (about 7,500, seeded into its SQLite file), packets looked up by their
-barcode in Open Food Facts, and foods you make yourself from a label. Recipes are made from foods
+barcode in Open Food Facts, and foods you make yourself from a label. Or take a photo of the plate,
+and Claude estimates what is on it, for you to check and log. Recipes are made from foods
 and logged like one. Your target is worked out from a profile, and the trends page charts the days
 and your weight.
 
 It is meant to be used, on a phone above all: the sections are tabs along the bottom on a narrow
-screen, every control is big enough for a thumb, and everything works without JavaScript too. Read
+screen, every control is big enough for a thumb, and everything works without JavaScript too. It is
+an Android app as well, with the phone's own views, installed by scanning a code. It is in English and
+in Polish, the foods' names too. Read
 it to see a search that follows the typing, another service called from the server, rules shared by
-the server and the browser, and a phone-first layout.
+the server and the browser, a photo read by an AI model, an app in two languages, and a phone-first
+layout.
 
 ## Run it
 
@@ -26,12 +30,15 @@ builds it again each time you save a file. The diary is a SQLite file, `data/pla
 (`database: Sqlite("data/plate.db")` in `main.roc`). The path is relative to the folder the server
 starts in, which is why you start `rocx dev` in `examples/plate`. `*.db` files are gitignored.
 
-The first start makes the file and its tables, and seeds the foods. Set your profile on Goals (the
-time zone above all), then log your first meal. Two settings come from the environment:
+The first start makes the file and its tables, and seeds the foods. Set your profile on Goals, then
+log your first meal. (The time zone is the first device's, until you change it there.) These settings
+come from the environment ([`.env.example`](.env.example)):
 
 - `PLATE_PASSWORD=…`: the diary asks for it once a browser, which then stays signed in for 90 days,
   and on while you keep using it. Set it whenever the server can be reached from anywhere but your
   own machine.
+- `ANTHROPIC_API_KEY=…`: Claude's key, for a photo's estimate (the log says what each one cost).
+  Without it, the photo page says photos are off, and the rest works.
 - `OFF_URL=…`: where Open Food Facts is asked (the tests point it at a stand-in). The real one
   otherwise.
 
@@ -39,8 +46,9 @@ For example, `PLATE_PASSWORD=apple ../../bin/rocx dev`. `rocx dev` also gives it
 in `examples/plate`, if there is one, so the settings can go there; a server you start yourself
 reads a file only when `--env-file` names it. To keep the file elsewhere (on a volume, say), pass
 the server an option after `--`: `../../bin/rocx dev -- --database-url sqlite:/tmp/plate.db`.
-To back the diary up, copy `data/plate.db` with the server stopped, or run
-`sqlite3 data/plate.db ".backup copy.db"`.
+To back the diary up, run `sqlite3 data/plate.db ".backup copy.db"`, while the server runs or not.
+(A copy of `data/plate.db` alone can miss nearly everything: what was written last is in
+`data/plate.db-wal` beside it.)
 
 ### Build it to deploy
 
@@ -55,6 +63,35 @@ PLATE_PASSWORD=apple dist/server --port 18190 --static dist/static
 Then open http://localhost:18190. `rocx build --image` makes a container image instead,
 `plate.tar`, whose `/app/data` is where `data/plate.db` goes: give it a volume.
 
+### On a phone
+
+`rocx dev --android` builds the Android app and runs it on an emulator or a phone plugged in, and
+`--lan` serves it to a phone on the same Wi-Fi ([native/README.md](../../native/README.md) says what
+it needs). From the repository's root:
+
+```sh
+bin/rocx dev examples/plate --android --lan
+```
+
+To have it on your phone for good, Plate has to be on a server your phone reaches. One recipe makes
+all of it, the app beside the server that serves it:
+
+```sh
+cp examples/plate/.env.deploy.example examples/plate/.env.deploy   # its keys, made as it says
+just plate-release https://plate.example.com --first               # the next ones without --first
+```
+
+It builds the app for that address, signed with your keys, its update over the air, and the image
+with both in it (`build/plate-<release>.tar`), and says how to start it with
+[`deploy/compose.yml`](deploy/compose.yml), behind a proxy that speaks HTTPS. The image is for an
+arm64 server, or with `x64musl` after the address, an x64 one. It deploys nothing itself. Then `/phone` shows a QR code: scanned, it downloads the app (`/phone/android`, which stays
+the address of the newest one). A later release reaches the phones over the air: a card in the app
+offers to restart into it, and it starts so by itself the next time. One that changes the app's own
+native code has to be installed again, and the card says so.
+
+Never commit `.env` or `.env.deploy` (they are gitignored), and keep a copy of the release's keys:
+without them no newer app installs over the one people have.
+
 ## A tour
 
 1. **`/`**, today. A ring shows the energy eaten against the target ("860 kcal left", red once it
@@ -65,6 +102,9 @@ Then open http://localhost:18190. `rocx build --image` makes a container image i
    Words match from their start, in any order ("chick brea" finds chicken breast). Foods you've
    logged come first, then your recipes and foods, then the plainest names. Before a search, it
    lists the foods logged lately. The chips at the top switch the meal.
+   **Photo** (`/photo`) is another way: take a picture or pick one, say what it doesn't show ("fried in
+   butter") if you like, and Claude names each thing on it with its grams, energy and macronutrients.
+   Correct the grams, leave out what isn't there, then add the rest to a meal.
 3. **A food** (`/foods/:id`): how much (a count of one of its portions, such as "1 cup, chopped",
    or grams), which meal and which day. As you type, it works out what that amount has. Below are
    its nutrition facts, per 100 g and for the amount, and where its data came from, with a link to
@@ -98,8 +138,13 @@ Then open http://localhost:18190. `rocx build --image` makes a container image i
   [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/): packaged foods, by
   barcode, asked for one at a time (`GET /api/v2/product/<barcode>`, with a `User-Agent` that names
   the app). A food from there says so on its page, and links to the product. Its limit (100 product
-  reads a minute) is never near: each barcode is asked for once, and kept.
+  reads a minute) is never near: each product found is asked for once, and kept.
 - **You**: foods made from a label, and recipes.
+
+The USDA's names are in English. Their Polish ones, and their portions', are put together from the
+words in [`data/polish.txt`](data/polish.txt) by [`data/polish.mjs`](data/polish.mjs), into
+[`migrations/0005_usda_polish.sql`](migrations/0005_usda_polish.sql). A name with a part the words don't
+have stays English, in a Polish diary too: `--missing` lists the parts that would name the most foods.
 
 ## What it shows
 
@@ -122,6 +167,19 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 | Charts from packages/charts: energy each day (`BarChart`), weight on the days it was logged, each to scale (`LineChart`, a day a number: `Plate.weight_points`, `Plate.day_at`), in the app's colours (`--chart-color` on the chart's box). `Plate.bars` is plain Roc on no platform, so the page makes the chart's own `BarChart.Bar` records of it as it passes them (D-130) | [`routes/(diary)/trends/+page.rocx`](routes/(diary)/trends/+page.rocx) |
 | An SVG ring drawn from data (`stroke-dasharray`), and bars sized by a CSS variable (`style:--share`) | [`components/Summary.rocx`](components/Summary.rocx) |
 | Pure components (`view`): `Summary` and `HitRow` have stories and expects, `Facts` has expects | [`components/Summary.rocx`](components/Summary.rocx), [`components/HitRow.rocx`](components/HitRow.rocx), [`components/Facts.rocx`](components/Facts.rocx) |
+
+### Two languages, a photo, a phone
+
+| Feature | Where |
+|---|---|
+| English and Polish with packages/intl: every word in one catalog, plurals (`1 porcja`, `2 porcje`), decimal commas, and the forms' issues (`LiveForm.saying`). The language is the browser's or the phone's, until one is picked on Goals (a cookie), which changes the page where it is | [`I18n.roc`](I18n.roc), [`routes/+layout.rocx`](routes/+layout.rocx), [`routes/api/locale/`](routes/api/locale) |
+| A search in either language, with or without the Polish letters (`jablko` finds *jabłko*) | [`Store.roc`](Store.roc) (`search!`), [`migrations/0004_polish_names.sql`](migrations/0004_polish_names.sql) |
+| A photo's estimate: `Ai.extract_with_cost!` with an image gives a typed record, kept only where it could be a plate of food (`Plate.plausible`). The file is known by its first bytes, never its name | [`Photo.roc`](Photo.roc), [`routes/(diary)/api/photo/+server.roc`](routes/(diary)/api/photo/+server.roc), [`routes/(diary)/photo/+page.rocx`](routes/(diary)/photo/+page.rocx) |
+| A custom element with a half for each target: the photo made small before it is sent, on a canvas in a browser and by Android's decoder in the app | [`static/photo.js`](static/photo.js), [`android/PlatePhoto.kt`](android/PlatePhoto.kt) |
+| The device's time zone, in a `zone` cookie that a script writes in a browser and Kotlin in the app, taken once by a diary that has none | [`static/zone.js`](static/zone.js), [`android/PlateZone.kt`](android/PlateZone.kt), [`Middlewares.roc`](Middlewares.roc) (`zoned`) |
+| The Android app served by its own server: a QR code from packages/qr, a fixed address that redirects to the newest APK, and updates over the air (packages/device's `Updates`) | [`Phone.roc`](Phone.roc), [`routes/phone/`](routes/phone), [`components/AppUpdate.rocx`](components/AppUpdate.rocx) |
+| A screen of the app's own for when the server can't be reached | [`android/Unreached.kt`](android/Unreached.kt) |
+| `GET /api/health`, for what watches a deployed server | [`routes/api/health/+server.roc`](routes/api/health/+server.roc) |
 
 ### Data and rules
 
@@ -155,13 +213,13 @@ just examples plate                            # build, check, check the SQL, ru
 just examples-release plate                    # rocx build, then the tests against a server built --opt=speed
 bin/rocx fmt --check examples/plate            # the formatting
 bin/rocx check examples/plate                  # build, then type-check both programs
-bin/rocx test examples/plate                   # the expects
+bin/rocx test examples/plate                   # the expects, then each story's page
 node --test 'examples/plate/test/*.test.mjs'   # HTTP and browser tests
 ```
 
 The node tests in [`test/plate.test.mjs`](test/plate.test.mjs) build the app, start it on a SQLite
-file of their own, and point it at a stand-in for Open Food Facts on a local port, so no test leaves
-the machine.
+file of their own, and point it at stand-ins for Open Food Facts and for Claude on local ports, so no
+test leaves the machine.
 
 Over HTTP, they cover:
 
@@ -176,6 +234,9 @@ Over HTTP, they cover:
 - a barcode asked of the stand-in once and kept, and one it doesn't know;
 - a recipe (its food, its serving, logged, changed; grams refused, said under their food; the
   section's tab marked; an id that isn't a number a 404);
+- Polish (the pages, the foods, a search with and without its letters), and a language picked;
+- a photo (its estimate, checked and logged as it was left), and a server with no key;
+- the phone app's page, with and without an app;
 - goals (the targets, and a time zone refused), trends and weights, and the password: signing
   in, the session's row in `auth_sessions` (the token's hash, 90 days), a session that outlives a
   restart, signing out at `/auth/sign-out`, and the tries limited (the next one refused, 429, and
@@ -183,8 +244,8 @@ Over HTTP, they cover:
 
 In a browser, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose browser isn't
 there is skipped): a search that follows the typing, a food's preview as its amount is typed,
-logging it, a range on Trends that changes the query alone (no page fetched), and an entry taken
-off at once.
+logging it, a range on Trends that changes the query alone (no page fetched), an entry taken off at
+once, a language picked, and a photo made small, estimated, changed and added.
 
 ## Product calls
 
@@ -200,9 +261,13 @@ off at once.
 - **What isn't known isn't 0.** A food whose data doesn't give a nutrient doesn't list it.
 - **Grams under the hood.** An amount is a count of a portion or grams. It is kept as grams, with
   the words it was said in ("2 × 1 medium").
-- **Targets are an estimate.** Mifflin–St Jeor, times an activity factor, ±250 or 500 kcal for a
-  goal, never under 1,200; 25% protein, 45% carbohydrate, 30% fat. The goals page says so, and a
+- **Targets are an estimate.** Mifflin–St Jeor, times an activity factor, 500 or 250 kcal less, or
+  250 more, for a goal, never under 1,200; 25% protein, 45% carbohydrate, 30% fat. The goals page says so, and a
   number of your own wins.
+- **A photo's numbers are a guess, and look like one.** Nothing is logged until you have seen them.
+  The photo is sent to Anthropic's API, made small first (which also drops where it was taken), and
+  Plate doesn't keep it.
+- **A photo costs money, so it is limited**: twenty at once, then twenty an hour, for the whole diary.
 - **A barcode is typed, for now.** See below.
 
 ## What it asked of the platform
@@ -216,12 +281,14 @@ instead. None of it needed a change to the platform.
    (gigabytes of gzipped JSON lines) can be imported by a job. The USDA's foods are a seed that a
    Node script generates instead, and Open Food Facts is asked one barcode at a time. A gzip reader
    would let a job keep a country's packets up to date.
-2. **No camera.** A barcode is typed. Scanning one needs the camera and a decoder.
+2. **No scanning.** A barcode is typed. Scanning one needs the camera's live picture and a decoder.
    `BarcodeDetector` is in Chromium and on Android, but not in Firefox, so it would be a JavaScript
    or WebAssembly decoder called through `Browser.call!`, or the camera of a native phone app.
-3. **No installing it, and nothing offline.** On a phone it is a web page: no icon on the home
-   screen, and no way to log a meal on a plane.
-4. **Roc, met on the way:**
+3. **Nothing offline.** The Android app keeps nothing of the diary: with no connection it says so,
+   and tries again. There is no way to log a meal on a plane.
+4. **No dark mode in the Android app.** A browser has one; the phone's half answers
+   `prefers-color-scheme` with light for now.
+5. **Roc, met on the way:**
     - A local or a lambda's argument can't share a name with a definition of its module (`grams`,
       `words`, `whole`, `sum`, `food`, `value`, `name`).
     - `Paths` has pages only (the endpoints are under `api/`: a path is a page or an endpoint,

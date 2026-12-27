@@ -1,11 +1,13 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, refresh!, untrack!]
+import pf.Solid exposing [create_memo!, refresh!, untrack!, use_context!]
 import pf.Router exposing [use_search_params!]
 import pf.Server
 import pf.Title
 import pf.HttpStatusCode
 import forms.LiveForm
 import forms.TextField
+import intl.Language
+import ../../../../I18n
 import ../../../../Plate
 import ../../../../PlateForm
 import ../../../../Links
@@ -19,7 +21,7 @@ import ../../../../components/Unsent
 ## A food: how much of it to log, to which meal on which day, what that amount has as it is typed,
 ## its nutrition facts, and where its data came from. The form starts at the day and meal the
 ## address says (`?day=…&meal=…`, from the add page), and at the food's first portion, or 100 g.
-meta = { title: "A food" }
+meta = { title: "title.food" }
 
 ## A food's id is a number: `/foods/nope` is a 404 before the page runs (D-092, D-101).
 Params : { id : I64 }
@@ -39,6 +41,8 @@ view! = |{ params, .. }| {
 FoodPage := [].{
 	view! : { id : I64, pick! : () => Plate.Pick } => Html
 	view! = |{ id, pick! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		address = use_search_params!()
 		food! = || pick!().food
 		# Where the form starts: the day and meal the address asks for, and the food as it was first
@@ -49,58 +53,58 @@ FoodPage := [].{
 		day = if (asked_day.is_empty()) start.today else asked_day
 		meal = Plate.meal_id(Plate.meal_from(asked_meal) ?? start.meal)
 		first = if (start.food.portions.is_empty()) { amount: "100", unit: "g" } else { amount: "1", unit: "0" }
-		live = LiveForm.filled!(PlateForm.amount, Api.post_foods_id({ id: id }), [{ name: "amount", value: first.amount }, { name: "unit", value: first.unit }, { name: "meal", value: meal }, { name: "day", value: day }])
+		live = LiveForm.filled!(PlateForm.amount, Api.post_foods_id({ id: id }), [{ name: "amount", value: first.amount }, { name: "unit", value: first.unit }, { name: "meal", value: meal }, { name: "day", value: day }]).saying(|issue| I18n.issue(intl!(), issue))
 		grams! = || Plate.grams_of(Dec.from_str(live.value!("amount").trim()) ?? 0.0, live.value!("unit"), food!().portions)
 		eaten! = || Plate.scaled(food!().per100, grams!())
 		<article class="food">
 			<Title>{food!().name} · Plate</Title>
 			<header>
-				<a class="back" href={Links.add({ day, meal, query: "" })} aria-label="Back to the search">
+				<a class="back" href={Links.add({ day, meal, query: "" })} aria-label={say!("back.search")}>
 					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
 				</a>
 				<div>
 					<h1>{food!().name}</h1>
 					<p class="quiet">
-						{HitRow.tag(food!().source)}
-						{" ${Str.join_with([food!().brand, food!().group].keep_if(|word| !word.is_empty()), " · ")}"}
+						{HitRow.tag(intl!(), food!().source)}
+						{" ${Str.join_with([food!().brand, I18n.group(intl!(), food!().group)].keep_if(|word| !word.is_empty()), " · ")}"}
 					</p>
 				</div>
 			</header>
 			<form class="log card" method="post" action={live.url()} novalidate>
 				<div class="how-much">
-					<TextField live={live} name="amount" label="Amount" />
+					<TextField live={live} name="amount" label={say!("food.amount")} />
 					<div class="field">
-						<label for="field-unit">Of</label>
+						<label for="field-unit">{say!("food.of")}</label>
 						<select id="field-unit" name="unit" on:change.value={|picked| live.input!("unit", picked)}>
-							{...food!().portions.map_with_index(|portion, index| <option key={index} value={index.to_str()} selected={live.value!("unit") == index.to_str()}>{"${portion.label} (${Plate.grams_label(portion.grams)})"}</option>)}
-							<option value="g" selected={live.value!("unit") == "g"}>grams</option>
+							{...food!().portions.map_with_index(|portion, index| <option key={index} value={index.to_str()} selected={live.value!("unit") == index.to_str()}>{"${portion.label} (${I18n.grams(intl!(), portion.grams)})"}</option>)}
+							<option value="g" selected={live.value!("unit") == "g"}>{say!("food.grams")}</option>
 						</select>
 					</div>
 				</div>
 				<div class="when">
 					<div class="field">
-						<label for="field-meal">Meal</label>
+						<label for="field-meal">{say!("field.meal")}</label>
 						<select id="field-meal" name="meal" on:change.value={|picked| live.input!("meal", picked)}>
-							{...Plate.meals.map(|each| <option value={Plate.meal_id(each)} selected={live.value!("meal") == Plate.meal_id(each)}>{Plate.meal_name(each)}</option>)}
+							{...Plate.meals.map(|each| <option value={Plate.meal_id(each)} selected={live.value!("meal") == Plate.meal_id(each)}>{I18n.meal(intl!(), each)}</option>)}
 						</select>
 					</div>
-					<TextField live={live} name="day" label="Day" type="date" />
+					<TextField live={live} name="day" label={say!("field.day")} type="date" />
 				</div>
 				<p class="preview" aria-live="polite">
-					<strong>{"${Plate.whole(eaten!().kcal)} kcal"}</strong>
-					<span>{"in ${Plate.grams_label(grams!())} · protein ${Plate.grams_label(eaten!().protein)} · carbs ${Plate.grams_label(eaten!().carbs)} · fat ${Plate.grams_label(eaten!().fat)}"}</span>
+					<strong>{I18n.kcal(intl!(), eaten!().kcal)}</strong>
+					<span>{intl!().t("food.in", [{ name: "grams", value: Text(I18n.grams(intl!(), grams!())) }, { name: "protein", value: Text(I18n.grams(intl!(), eaten!().protein)) }, { name: "carbs", value: Text(I18n.grams(intl!(), eaten!().carbs)) }, { name: "fat", value: Text(I18n.grams(intl!(), eaten!().fat)) }])}</span>
 				</p>
 				<Unsent live={live} />
 				<button class="button" type="submit" disabled={live.pending!()}>
-					{if (live.pending!()) "Adding…" else "Add to ${Plate.meal_name(Plate.meal_of(live.value!("meal")))}"}
+					{if (live.pending!()) say!("food.adding") else I18n.add_to(intl!(), Plate.meal_of(live.value!("meal")))}
 				</button>
 			</form>
 			<section class="card">
-				{Facts.view({ food: food!(), grams: grams!() })}
+				{Facts.view({ intl: intl!(), food: food!(), grams: grams!() })}
 			</section>
 			<p class="source quiet">
 				{match food!().source {
-					Recipe => <a href={Paths.recipes_id({ id: food!().recipe })}>Your recipe: see what goes into it</a>
+					Recipe => <a href={Paths.recipes_id({ id: food!().recipe })}>{say!("food.recipe")}</a>
 					Usda | Off | Mine => <Credit food!={food!()} />
 				}}
 			</p>
@@ -111,31 +115,41 @@ FoodPage := [].{
 ## Where a food's data came from, with a link to it there.
 Credit := [].{
 	view! : { food! : () => Plate.Food } => Html
-	view! = |{ food! }|
+	view! = |{ food! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		match Plate.source_url(food!()) {
-			Ok(url) => <span>Data from <a href={url} rel="external noopener">{Plate.source_name(food!().source)}</a>{Credit.terms(food!().source)}</span>
-			Err(None) => <span>A food you made.</span>
+			Ok(url) => <span>{"${say!("food.data")} "}<a href={url} rel="external noopener">{Plate.source_name(food!().source)}</a>{Credit.english(food!())}{say!(Credit.terms(food!().source))}</span>
+			Err(None) => <span>{say!("food.mine")}</span>
 		}
+	}
 
-	## The terms a source's data comes under, as the credit ends.
+	## The food's name where its data came from, when it isn't the one shown.
+	english : Plate.Food -> Str
+	english = |food| if (food.english == food.name) "" else ": ${food.english}"
+
+	## The terms a source's data comes under, as the credit ends: a key of `I18n`'s.
 	terms : Plate.Source -> Str
 	terms = |source|
 		match source {
-			Off => ", under the Open Database License."
-			Usda | Mine | Recipe => " (public domain)."
+			Off => "food.odbl"
+			Usda | Mine | Recipe => "food.public"
 		}
 }
 
 ## A food that isn't there: a 404.
 NoFood := [].{
 	view! : {} => Html
-	view! = |{}|
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		<section>
 			<HttpStatusCode code={404} />
-			<Title>No such food · Plate</Title>
-			<h1>There's no such food</h1>
-			<p><a href={Paths.add}>Search for another</a></p>
+			<Title>{say!("food.none.title")} · Plate</Title>
+			<h1>{say!("food.none")}</h1>
+			<p><a href={Paths.add}>{say!("food.none.go")}</a></p>
 		</section>
+	}
 }
 
 <style>
@@ -210,7 +224,7 @@ NoFood := [].{
 	select {
 		width: 100%;
 		min-width: 0;
-		min-height: 2.6rem;
+		min-height: 2.75rem;
 		padding: 0.4rem 0.5rem;
 		border: 1px solid var(--line-strong);
 		border-radius: 0.55rem;

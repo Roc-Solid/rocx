@@ -1,5 +1,8 @@
 import pf.Html
+import pf.Solid exposing [use_context!]
 import pf.Transition
+import intl.Language
+import ../I18n
 import ../Plate
 import ../Query
 import ../Generated/Paths
@@ -11,12 +14,12 @@ import ../Generated/Paths
 MealPart := [].{
 	view! : { meal : Plate.Meal, entries! : () => List(Plate.Entry), day : Str, remove : Str } => Html
 	view! = |{ meal, entries!, day, remove }| {
+		{ intl!, .. } = use_context!(Language.language_context)
 		id = Plate.meal_id(meal)
-		name = Plate.meal_name(meal)
 		<section class="meal card" aria-labelledby={"meal-${id}"}>
 			<header>
-				<h2 id={"meal-${id}"}>{name}</h2>
-				<span class="kcal">{"${Plate.whole(Plate.total(entries!()).kcal)} kcal"}</span>
+				<h2 id={"meal-${id}"}>{I18n.meal(intl!(), meal)}</h2>
+				<span class="kcal">{I18n.kcal(intl!(), Plate.total(entries!()).kcal)}</span>
 			</header>
 			{if !entries!().is_empty() {
 				<ul class="entries">
@@ -28,12 +31,12 @@ MealPart := [].{
 								} else {
 									<span class="name">{entry.name}</span>
 								}}
-								<span class="amount">{if (entry.amount.ends_with(" g")) entry.amount else "${entry.amount} · ${Plate.grams_label(entry.grams)}"}</span>
+								<span class="amount">{if (entry.amount.ends_with(" g")) entry.amount else "${entry.amount} · ${I18n.grams(intl!(), entry.grams)}"}</span>
 							</div>
-							<span class="entry-kcal">{Plate.whole(entry.kcal)}</span>
+							<span class="entry-kcal">{I18n.whole(intl!(), entry.kcal)}</span>
 							<form method="post" action={remove}>
 								<input type="hidden" name="id" value={entry.id} />
-								<button class="remove" type="submit" aria-label={"Remove ${entry.name}"}>
+								<button class="remove" type="submit" aria-label={intl!().t("entry.remove", [{ name: "name", value: Text(entry.name) }])}>
 									<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 								</button>
 							</form>
@@ -43,7 +46,7 @@ MealPart := [].{
 			}}
 			<a class="add" href={Query.link(Paths.add, [{ name: "day", value: day }, { name: "meal", value: id }])}>
 				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-				Add to {name}
+				{I18n.add_to(intl!(), meal)}
 			</a>
 		</section>
 	}

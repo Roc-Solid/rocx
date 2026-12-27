@@ -22,8 +22,6 @@ and what is parked, with why.
   test yet): `engine/src/nav.rs` asks the listeners with how far the leave goes (`may_leave`'s
   `delta`, such as -3 for a history jump), but `retry` goes to the entry before this one for any
   negative `delta`.
-- **examples/plate's trends on a wide screen:** the chart's axis labels ("2,000 kcal") stand out past the
-  left edge of its card (`site/static/shots/plate/trends.webp`).
 
 ## Waiting on the maintainer's decision
 
@@ -64,8 +62,7 @@ and what is parked, with why.
   card; replies in a thread without a mention; more than one message answered at once (the
   PROPOSALS.md of packages/chat and packages/slack).
 - **packages/ai's next users (D-085).** examples/notes' assistant on its MCP tools (`Ai.run!` over
-  `Agents.server.tools`, one tool for both), and Plate's meal from words or a photo (`Ai.extract!`,
-  `files`: D-146).
+  `Agents.server.tools`, one tool for both), and Plate's meal from words, as its photo is (`Ai.extract!`).
 - **packages/markdown:** open questions 1, 4 and 5 in its `PROPOSALS.md`:
   - trusted HTML;
   - heading ids;

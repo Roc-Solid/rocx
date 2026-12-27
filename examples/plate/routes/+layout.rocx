@@ -1,8 +1,13 @@
 import pf.Html
 import pf.Solid exposing [create_memo!]
-import pf.Router
+import pf.Context
+import pf.Router exposing [use_action!]
+import intl.Language
+import ../I18n
+import ../Generated/Api
 import ../Generated/Paths
 import ../Generated/Styles
+import ../components/AppUpdate
 
 ## The document around every page: the app's name and its sections. On a wide screen they are
 ## across the top; on a phone, where the diary is mostly used, they are a bar of tabs along the
@@ -11,7 +16,18 @@ import ../Generated/Styles
 ## `diary!`), not once in its body, so a navigation keeps it (D-040). The runtime marks the tab of
 ## the section you are in (`aria-current`, D-086: `page` on its page, `true` on one under it, as
 ## `/recipes/7`); the diary's tab says its own, since its days (`/days/…`) aren't under `/`.
+##
+## Every page is in the reader's language (`GET /api/locale`), which it gives them all (packages/intl's
+## `Language` context). Picking another posts it, and the answer has everything read again, the
+## language with it, so the words and the foods' names change together. A page's `meta` title is a
+## key of `I18n`'s.
 view! = |{ meta, children, .. }| {
+	locale = Api.get_locale({})
+	tag! = create_memo!(|| locale.read!())
+	intl! = || I18n.of_tag(tag!())
+	say! = |key| intl!().t(key, [])
+	picks = use_action!(Api.post_locale({}))
+	language = { intl!, choose!: |tag| picks.send!({ tag: tag }), supported: I18n.supported, settled!: || Bool.True }
 	story! = create_memo!(|| Router.location!().path.starts_with("/__rocx/stories/"))
 	diary! = create_memo!(
 		|| {
@@ -21,20 +37,23 @@ view! = |{ meta, children, .. }| {
 	)
 	<>
 		<!doctype html>
-		<html lang="en">
+		<html lang={intl!().tag()}>
 			<head>
 				<meta charset="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-				<title>{meta.title} · Plate</title>
+				<title>{say!(meta.title)} · Plate</title>
 				<meta name="color-scheme" content="light dark" />
 				<meta name="theme-color" content="#2b8a3e" />
 				<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232b8a3e'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='white' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='white'/%3E%3C/svg%3E" />
+				<script type="module" src="/photo.js"></script>
+				<script type="module" src="/zone.js"></script>
 				<NoHydration>{Styles.style}</NoHydration>
 			</head>
 			<body>
+				<LanguageContext value={language}>
 				{if !story!() {
 					<>
-						<a class="skip" href="#main">Skip to the page</a>
+						<a class="skip" href="#main">{say!("nav.skip")}</a>
 						<header class="bar">
 							<a class="brand" href={Paths.root}>
 								<svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
@@ -44,16 +63,18 @@ view! = |{ meta, children, .. }| {
 								</svg>
 								Plate
 							</a>
-							<nav class="tabs" aria-label="Sections">
-								<a class="tab" href={Paths.root} aria-current??={if (diary!()) "page" else ""}>{Tab.face({ label: "Diary", icon: "M4 5h16M4 12h16M4 19h10" })}</a>
-								{Tab.view({ href: Paths.recipes, label: "Recipes", icon: "M6 3v8a3 3 0 006 0V3M9 3v18M17 3c-2 2-2 7 0 9v9" })}
-								{Tab.view({ href: Paths.trends, label: "Trends", icon: "M4 19l5-6 4 3 7-9M4 4v15h16" })}
-								{Tab.view({ href: Paths.goals, label: "Goals", icon: "M12 21a9 9 0 110-18 9 9 0 010 18zM12 16a4 4 0 110-8 4 4 0 010 8z" })}
+							<nav class="tabs" aria-label={say!("nav.sections")}>
+								<a class="tab" href={Paths.root} aria-current??={if (diary!()) "page" else ""}>{Tab.face({ label: say!("nav.diary"), icon: "M4 5h16M4 12h16M4 19h10" })}</a>
+								{Tab.view({ href: Paths.recipes, label: say!("nav.recipes"), icon: "M6 3v8a3 3 0 006 0V3M9 3v18M17 3c-2 2-2 7 0 9v9" })}
+								{Tab.view({ href: Paths.trends, label: say!("nav.trends"), icon: "M4 19l5-6 4 3 7-9M4 4v15h16" })}
+								{Tab.view({ href: Paths.goals, label: say!("nav.goals"), icon: "M12 21a9 9 0 110-18 9 9 0 010 18zM12 16a4 4 0 110-8 4 4 0 010 8z" })}
 							</nav>
 						</header>
 					</>
 				}}
 				<main id="main" class:story={story!()}>{...children}</main>
+				<AppUpdate />
+				</LanguageContext>
 			</body>
 		</html>
 	</>
@@ -356,6 +377,11 @@ Tab := [].{
 		.tab svg {
 			width: 1.4rem;
 			height: 1.4rem;
+		}
+
+		/* As tall as a thumb wants. */
+		:global(input:not([type="file"], [type="checkbox"], [type="radio"])) {
+			min-height: 2.75rem;
 		}
 
 		main {

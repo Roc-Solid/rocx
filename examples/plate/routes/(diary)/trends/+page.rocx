@@ -1,11 +1,13 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, is_pending!, untrack!]
+import pf.Solid exposing [create_memo!, is_pending!, untrack!, use_context!]
 import pf.Router exposing [use_search_params!]
 import charts.BarChart
 import charts.LineChart
-import charts.Format
 import forms.LiveForm
 import forms.TextField
+import intl.Intl
+import intl.Language
+import ../../../I18n
 import ../../../Plate
 import ../../../Query
 import ../../../PlateForm
@@ -19,75 +21,80 @@ import ../../../components/Unsent
 ## an address, a link each, so it can be shared and works without JavaScript. With it, a range's link
 ## changes the query alone: the page stays, and the memo that reads `?days=` reads the trends again
 ## (`use_search_params!`), the last ones showing, dimmed, until they're in.
-meta = { title: "Trends" }
+meta = { title: "title.trends" }
 
 view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	say! = |key| intl!().t(key, [])
 	address = use_search_params!()
 	days! = || address.get!("days") ?? ""
 	trends! : () => Plate.Trends
 	trends! = create_memo!(|| Api.get_trends({}).with_query(Query.given([{ name: "days", value: days!() }])).read!())
 	average! = || Plate.average(trends!().totals)
 	logged! = || Plate.logged(trends!().totals).len()
+	of! = |amount| intl!().t("trends.of", [{ name: "amount", value: Text(amount) }])
 	# The form starts at today and the latest weight as first read (one read, meant).
-	weigh = LiveForm.filled!(PlateForm.weight, Api.post_weights({}), untrack!(|| [{ name: "day", value: trends!().today }, { name: "kg", value: trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "" }]))
+	weigh = LiveForm.filled!(PlateForm.weight, Api.post_weights({}), untrack!(|| [{ name: "day", value: trends!().today }, { name: "kg", value: trends!().weights.last().map_ok(|weight| Plate.number(weight.kg)) ?? "" }])).saying(|issue| I18n.issue(intl!(), issue))
 	<section class="trends" class:stale={is_pending!(trends!)}>
-		<h1>Trends</h1>
-		<nav class="ranges" aria-label="How far back">
-			{...Plate.ranges.map(|range| <a class="chip" href={Query.link(Paths.trends, [{ name: "days", value: range.to_str() }])} aria-current??={if (trends!().range == range) "page" else ""}>{Ranges.name(range)}</a>)}
+		<h1>{say!("title.trends")}</h1>
+		<nav class="ranges" aria-label={say!("trends.ranges")}>
+			{...Plate.ranges.map(|range| <a class="chip" href={Query.link(Paths.trends, [{ name: "days", value: range.to_str() }])} aria-current??={if (trends!().range == range) "page" else ""}>{say!(Ranges.name(range))}</a>)}
 		</nav>
 		<section class="card" aria-labelledby="energy">
-			<h2 id="energy">Energy each day</h2>
-			<p class="quiet">{"Target ${Plate.whole(trends!().target.kcal)} kcal a day · ${Ranges.logged(logged!(), trends!().range)}"}</p>
-			<div class="chart">
-				<BarChart data!={Plate.bars(trends!().totals, trends!().range).map(|{ label, value }| { label, value })} label="Energy eaten each day, in kcal" format={|kcal| "${Plate.whole(kcal)} kcal"} />
-			</div>
+			<h2 id="energy">{say!("trends.energy")}</h2>
+			<p class="quiet">{intl!().t("trends.target", [{ name: "kcal", value: Text(I18n.kcal(intl!(), trends!().target.kcal)) }, { name: "count", value: Int(logged!().to_i64_wrap()) }, { name: "range", value: Int(trends!().range.to_i64_wrap()) }])}</p>
+			{if logged!() > 0 {
+				<div class="chart" class:many={trends!().range > 7}>
+					<BarChart data!={I18n.bars(intl!(), trends!().totals, trends!().range).map(|{ label, value }| { label, value })} label={say!("trends.chart")} format={I18n.kcal_in(intl!())} />
+				</div>
+			}}
 		</section>
 		<section class="card" aria-labelledby="average">
-			<h2 id="average">An average day</h2>
+			<h2 id="average">{say!("trends.average")}</h2>
 			{if logged!() > 0 {
 				<dl class="average">
 					<div>
-						<dt>Energy</dt>
-						<dd>{"${Plate.whole(average!().kcal)} kcal"}</dd>
-						<dd class="of">{"of ${Plate.whole(trends!().target.kcal)}"}</dd>
+						<dt>{say!("facts.energy")}</dt>
+						<dd>{I18n.kcal(intl!(), average!().kcal)}</dd>
+						<dd class="of">{of!(I18n.whole(intl!(), trends!().target.kcal))}</dd>
 					</div>
 					<div class="protein">
-						<dt>Protein</dt>
-						<dd>{Plate.grams_label(average!().protein)}</dd>
-						<dd class="of">{"of ${Plate.grams_label(trends!().target.protein)}"}</dd>
+						<dt>{say!("protein")}</dt>
+						<dd>{I18n.grams(intl!(), average!().protein)}</dd>
+						<dd class="of">{of!(I18n.grams(intl!(), trends!().target.protein))}</dd>
 					</div>
 					<div class="carbs">
-						<dt>Carbs</dt>
-						<dd>{Plate.grams_label(average!().carbs)}</dd>
-						<dd class="of">{"of ${Plate.grams_label(trends!().target.carbs)}"}</dd>
+						<dt>{say!("carbs")}</dt>
+						<dd>{I18n.grams(intl!(), average!().carbs)}</dd>
+						<dd class="of">{of!(I18n.grams(intl!(), trends!().target.carbs))}</dd>
 					</div>
 					<div class="fat">
-						<dt>Fat</dt>
-						<dd>{Plate.grams_label(average!().fat)}</dd>
-						<dd class="of">{"of ${Plate.grams_label(trends!().target.fat)}"}</dd>
+						<dt>{say!("fat")}</dt>
+						<dd>{I18n.grams(intl!(), average!().fat)}</dd>
+						<dd class="of">{of!(I18n.grams(intl!(), trends!().target.fat))}</dd>
 					</div>
 				</dl>
 			} else {
-				<p class="quiet">Nothing logged in this time yet.</p>
+				<p class="quiet">{say!("trends.nothing")}</p>
 			}}
 		</section>
 		<section class="card" aria-labelledby="weight">
-			<h2 id="weight">Weight</h2>
+			<h2 id="weight">{say!("trends.weight")}</h2>
 			{if trends!().weights.len() >= 2 {
 				<>
-					<p class="quiet">{Ranges.change(trends!().weights)}</p>
-					<div class="chart">
-						<LineChart data!={Plate.weight_points(trends!().weights)} label="Weight on the days it was logged, in kg" format={|kg| "${Format.num(kg, 1)} kg"} format_x={Plate.day_at} smooth={Bool.True} />
+					<p class="quiet">{Ranges.change(intl!(), trends!().weights)}</p>
+					<div class="chart weights">
+						<LineChart data!={Plate.weight_points(trends!().weights)} label={say!("trends.weight.chart")} format={I18n.kg_in(intl!())} format_x={I18n.day_in(intl!())} smooth={Bool.True} />
 					</div>
 				</>
 			} else {
-				<p class="quiet">Log your weight a few days, and how it goes shows here.</p>
+				<p class="quiet">{say!("trends.weight.none")}</p>
 			}}
 			<form class="weigh" method="post" action={weigh.url()} novalidate data-rocx-keep>
-				<TextField live={weigh} name="kg" label="Weight (kg)" />
-				<TextField live={weigh} name="day" label="Day" type="date" />
+				<TextField live={weigh} name="kg" label={say!("trends.weight.field")} />
+				<TextField live={weigh} name="day" label={say!("field.day")} type="date" />
 				<Unsent live={weigh} />
-				<button class="button" type="submit" disabled={weigh.pending!()}>Log it</button>
+				<button class="button" type="submit" disabled={weigh.pending!()}>{say!("trends.weigh")}</button>
 			</form>
 		</section>
 	</section>
@@ -96,32 +103,29 @@ view! = |_| {
 ## What the page says of its range.
 Ranges := [].{
 
-	## "Week", "Month", "3 months".
+	## "Week", "Month", "3 months": a key of `I18n`'s.
 	name : U64 -> Str
 	name = |range|
 		match range {
-			7 => "Week"
-			30 => "Month"
-			_ => "3 months"
+			7 => "trends.week"
+			30 => "trends.month"
+			_ => "trends.months"
 		}
 
-	## "5 of 7 days logged".
-	logged : U64, U64 -> Str
-	logged = |count, range| "${count.to_str()} of ${range.to_str()} days logged"
-
 	## How the weight changed, first to last: "Down 1.2 kg since Nov 2", "Up 0.4 kg…", "No change…".
-	change : List(Plate.Weight) -> Str
-	change = |weights|
+	change : Intl, List(Plate.Weight) -> Str
+	change = |intl, weights|
 		match (weights.first(), weights.last()) {
 			(Ok(first), Ok(last)) => {
 				moved = last.kg - first.kg
-				since = "since ${Plate.short_day(first.day)}"
+				since = { name: "day", value: Text(I18n.short_day(intl, first.day)) }
+				by = |kg| { name: "kg", value: Text(I18n.decimal(intl, kg, 1)) }
 				if moved < 0.0 {
-					"Down ${Format.num(-moved, 1)} kg ${since}"
+					intl.t("trends.down", [by(-moved), since])
 				} else if moved > 0.0 {
-					"Up ${Format.num(moved, 1)} kg ${since}"
+					intl.t("trends.up", [by(moved), since])
 				} else {
-					"No change ${since}"
+					intl.t("trends.same", [since])
 				}
 			}
 			_ => ""
@@ -169,6 +173,22 @@ Ranges := [].{
 		--chart-active: var(--accent-strong);
 		--chart-surface: var(--surface);
 		color: var(--ink-soft);
+	}
+
+	/* On a phone a chart is half as wide as it is drawn: bigger words, and a day in five named. */
+	@media (max-width: 40rem) {
+		.chart {
+			--chart-font-size: 20px;
+		}
+
+		/* The first day and the last hang over the chart's ends. */
+		.weights {
+			--chart-font-size: 17px;
+		}
+
+		.many :global(.bar:not(:nth-child(5n + 2)):not(.active) .label) {
+			display: none;
+		}
 	}
 
 	.average {

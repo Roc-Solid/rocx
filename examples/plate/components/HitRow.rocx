@@ -1,42 +1,45 @@
 import pf.Html
 import testing.Dom
+import intl.Intl
+import ../I18n
 import ../Plate
 
 ## A food found by a search: its name (a link to `href`), where it's from when it's yours (a recipe,
-## a food you made, a packet's barcode), and its energy per 100 g with its usual portion. Pure.
+## a food you made, a packet's barcode), and its energy per 100 g with its usual portion, in
+## `intl`'s language. Pure.
 HitRow := [].{
-	view : { hit : Plate.Hit, href : Str } -> Html
-	view = |{ hit, href }|
+	view : { intl : Intl, hit : Plate.Hit, href : Str } -> Html
+	view = |{ intl, hit, href }|
 		<li class="hit">
 			<a href={href}>
 				<span class="name">{Plate.full_name(hit.name, hit.brand)}</span>
 				<span class="meta">
-					{HitRow.tag(hit.source)}
-					<span>{"${Plate.whole(hit.kcal)} kcal / 100 g${if (hit.portion.is_empty()) "" else " · ${hit.portion}"}"}</span>
+					{HitRow.tag(intl, hit.source)}
+					<span>{"${intl.t("search.per100", [{ name: "kcal", value: Text(I18n.kcal(intl, hit.kcal)) }])}${if (hit.portion.is_empty()) "" else " · ${hit.portion}"}"}</span>
 				</span>
 			</a>
 		</li>
 
 	## Where a food is from, when it's yours or a packet's: nothing for the USDA's.
-	tag : Plate.Source -> Html
-	tag = |source|
+	tag : Intl, Plate.Source -> Html
+	tag = |intl, source|
 		match source {
-			Recipe => <span class="tag recipe">Recipe</span>
-			Mine => <span class="tag mine">Yours</span>
-			Off => <span class="tag">Packet</span>
+			Recipe => <span class="tag recipe">{intl.t("tag.recipe", [])}</span>
+			Mine => <span class="tag mine">{intl.t("tag.mine", [])}</span>
+			Off => <span class="tag">{intl.t("tag.packet", [])}</span>
 			Usda => <></>
 		}
 
 	<story name="A USDA food">
 		<ul class="story-list">
-			<HitRow hit={{ id: 1, name: "Bananas, raw", brand: "", source: Usda, kcal: 89.0, portion: "1 medium (7\" to 7-7/8\" long)" }} href="#" />
+			<HitRow intl={I18n.english} hit={{ id: 1, name: "Bananas, raw", brand: "", source: Usda, kcal: 89.0, portion: "1 medium (7\" to 7-7/8\" long)" }} href="#" />
 		</ul>
 	</story>
 
 	<story name="A recipe and a packet">
 		<ul class="story-list">
-			<HitRow hit={{ id: 2, name: "Overnight oats", brand: "", source: Recipe, kcal: 112.0, portion: "1 serving" }} href="#" />
-			<HitRow hit={{ id: 3, name: "Honey granola", brand: "Acme Mills", source: Off, kcal: 412.0, portion: "1 bowl (45 g)" }} href="#" />
+			<HitRow intl={I18n.english} hit={{ id: 2, name: "Overnight oats", brand: "", source: Recipe, kcal: 112.0, portion: "1 serving" }} href="#" />
+			<HitRow intl={I18n.english} hit={{ id: 3, name: "Honey granola", brand: "Acme Mills", source: Off, kcal: 412.0, portion: "1 bowl (45 g)" }} href="#" />
 		</ul>
 	</story>
 
@@ -80,7 +83,7 @@ HitRow := [].{
 }
 
 row : Plate.Hit -> Dom
-row = |hit| Dom.parse(Html.to_str(HitRow.view({ hit, href: "/foods/1" })))
+row = |hit| Dom.parse(Html.to_str(HitRow.view({ intl: I18n.english, hit, href: "/foods/1" })))
 
 expect row({ id: 1, name: "Bananas, raw", brand: "", source: Usda, kcal: 89.0, portion: "1 medium" }).contains(Text("89 kcal / 100 g · 1 medium"))
 expect row({ id: 1, name: "Bananas, raw", brand: "", source: Usda, kcal: 89.0, portion: "" }).contains(Text("89 kcal / 100 g"))

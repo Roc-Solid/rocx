@@ -7,7 +7,7 @@ import ../../components/Diary
 ## Today's page of the diary. Its data is its endpoint's, under `api/` at this page's path
 ## (`GET /api`, in `routes/api/+server.roc`): today, in the profile's time zone. Any other day is
 ## `/days/:day`, the same `Diary`.
-meta = { title: "Today" }
+meta = { title: "title.today" }
 
 view! = |_| {
 	read = Api.get_api({})

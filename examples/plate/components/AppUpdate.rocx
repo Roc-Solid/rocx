@@ -1,0 +1,76 @@
+import pf.Html
+import pf.Solid exposing [set_interval!, use_context!]
+import device.Updates
+import intl.Language
+
+## In the phone's app, a card over the tabs when a newer version of it is there: one that came over the
+## air, started by pressing Restart (or by itself when the app is next opened), or one that has to be
+## installed, downloaded from `/phone/android`. Nothing in a browser, which always has the server's own.
+## The app looks as it starts and as it comes back to the screen; this looks every five minutes too, for
+## one left open.
+AppUpdate := [].{
+	view! : {} => Html
+	view! = |{}| {
+		ready! = Updates.ready!()
+		needs_install! = Updates.needs_install!()
+		_ = set_interval!(300_000, || Updates.check!())
+		<Newer offered={AppUpdate.offered({ ready: ready!(), needs_install: needs_install!() })} restart!={|| Updates.restart!()} />
+	}
+
+	Offer : [Nothing, Restart, Install]
+
+	offered : { ready : Bool, needs_install : Bool } -> AppUpdate.Offer
+	offered = |{ ready, needs_install }| if (ready) Restart else if (needs_install) Install else Nothing
+}
+
+## What is offered, and the way to it.
+Newer := [].{
+	view! : { offered : AppUpdate.Offer, restart! : () => {} } => Html
+	view! = |{ offered, restart! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
+		<>{match offered {
+			Nothing => <></>
+			Restart =>
+				<div class="newer" role="status">
+					<span>{say!("phone.ready")}</span>
+					<button class="button" type="button" on:click={restart!}>{say!("phone.restart")}</button>
+				</div>
+			Install =>
+				<div class="newer" role="status">
+					<span>{say!("phone.install")}</span>
+					<a class="button" href="/phone/android" download="plate.apk" rel="external">{say!("phone.get")}</a>
+				</div>
+		}}</>
+	}
+
+	<style>
+		.newer {
+			position: fixed;
+			right: 0.75rem;
+			bottom: calc(5rem + env(safe-area-inset-bottom));
+			left: 0.75rem;
+			z-index: 2;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 0.75rem;
+			max-width: 30rem;
+			margin: 0 auto;
+			padding: 0.6rem 0.6rem 0.6rem 1rem;
+			border: 1px solid var(--line-strong);
+			border-radius: var(--radius);
+			background: var(--surface);
+			box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.35);
+		}
+
+		.newer span {
+			flex: 1;
+			min-width: 0;
+		}
+	</style>
+}
+
+expect AppUpdate.offered({ ready: Bool.True, needs_install: Bool.True }) == Restart
+expect AppUpdate.offered({ ready: Bool.False, needs_install: Bool.True }) == Install
+expect AppUpdate.offered({ ready: Bool.False, needs_install: Bool.False }) == Nothing

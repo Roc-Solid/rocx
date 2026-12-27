@@ -1,6 +1,8 @@
 import pf.Html
 import charts.Format
 import testing.Dom
+import intl.Intl
+import ../I18n
 import ../Plate
 
 ## A day at a glance: a ring of the energy eaten against the day's target (red once it is past
@@ -8,38 +10,38 @@ import ../Plate
 ## props, so its stories (a dev build's catalog, `/__rocx/stories`) and the expects below show it
 ## without a server.
 Summary := [].{
-	view : { eaten : Plate.Nutrients, target : Plate.Nutrients } -> Html
-	view = |{ eaten, target }| {
+	view : { intl : Intl, eaten : Plate.Nutrients, target : Plate.Nutrients } -> Html
+	view = |{ intl, eaten, target }| {
 		over = eaten.kcal > target.kcal + 0.5
 		<div class="summary card">
 			<div class="energy">
-				<svg class="ring" viewBox="0 0 120 120" role="img" aria-label={"${Plate.whole(eaten.kcal)} of ${Plate.whole(target.kcal)} kcal"}>
+				<svg class="ring" viewBox="0 0 120 120" role="img" aria-label={intl.t("day.ring", [{ name: "eaten", value: Text(I18n.whole(intl, eaten.kcal)) }, { name: "target", value: Text(I18n.kcal(intl, target.kcal)) }])}>
 					<circle class="track" cx="60" cy="60" r="52" />
-					<circle class="fill" class:over={over} cx="60" cy="60" r="52" stroke-dasharray={"${Summary.arc(eaten.kcal, target.kcal)} 400"} transform="rotate(-90 60 60)" />
+					<circle class="fill" class:over={over} class:none={eaten.kcal <= 0.0} cx="60" cy="60" r="52" stroke-dasharray={"${Summary.arc(eaten.kcal, target.kcal)} 400"} transform="rotate(-90 60 60)" />
 				</svg>
 				<div class="numbers">
-					<strong>{Plate.whole(eaten.kcal)}</strong>
-					<span>of {Plate.whole(target.kcal)} kcal</span>
+					<strong>{I18n.whole(intl, eaten.kcal)}</strong>
+					<span>{intl.t("day.of", [{ name: "kcal", value: Text(I18n.kcal(intl, target.kcal)) }])}</span>
 				</div>
 			</div>
 			<div class="detail">
-				<p class="left" class:over={over}>{Plate.left(eaten.kcal, target.kcal)}</p>
-				<ul class="macros" aria-label="Macronutrients">
-					{Summary.macro("Protein", "protein", eaten.protein, target.protein)}
-					{Summary.macro("Carbs", "carbs", eaten.carbs, target.carbs)}
-					{Summary.macro("Fat", "fat", eaten.fat, target.fat)}
+				<p class="left" class:over={over}>{I18n.left(intl, eaten.kcal, target.kcal)}</p>
+				<ul class="macros" aria-label={intl.t("day.macros", [])}>
+					{Summary.macro(intl, intl.t("protein", []), "protein", eaten.protein, target.protein)}
+					{Summary.macro(intl, intl.t("carbs", []), "carbs", eaten.carbs, target.carbs)}
+					{Summary.macro(intl, intl.t("fat", []), "fat", eaten.fat, target.fat)}
 				</ul>
 			</div>
 		</div>
 	}
 
 	## A macronutrient's row: its name, a bar of how much of its target is eaten, and the grams.
-	macro : Str, Str, Dec, Dec -> Html
-	macro = |name, kind, eaten, target|
+	macro : Intl, Str, Str, Dec, Dec -> Html
+	macro = |intl, name, kind, eaten, target|
 		<li class={"macro ${kind}"}>
 			<span class="name">{name}</span>
 			<span class="bar" aria-hidden="true"><span style:--share={Plate.share(eaten, target)}></span></span>
-			<span class="grams">{Format.num(Dec.round_to(eaten, { step: 1.0, ties: AwayFromZero }), 0)} / {Plate.grams_label(target)}</span>
+			<span class="grams">{I18n.whole(intl, eaten)} / {I18n.grams(intl, target)}</span>
 		</li>
 
 	## How long the ring's arc is, of its 326.7 (2π × 52): as much of it as the target is eaten,
@@ -53,15 +55,15 @@ Summary := [].{
 		}
 
 	<story name="Nothing yet">
-		<Summary eaten={Plate.none} target={{ kcal: 2100.0, protein: 131.0, carbs: 236.0, fat: 70.0 }} />
+		<Summary intl={I18n.english} eaten={Plate.none} target={{ kcal: 2100.0, protein: 131.0, carbs: 236.0, fat: 70.0 }} />
 	</story>
 
 	<story name="Halfway">
-		<Summary eaten={{ kcal: 1240.0, protein: 62.0, carbs: 150.0, fat: 41.0 }} target={{ kcal: 2100.0, protein: 131.0, carbs: 236.0, fat: 70.0 }} />
+		<Summary intl={I18n.english} eaten={{ kcal: 1240.0, protein: 62.0, carbs: 150.0, fat: 41.0 }} target={{ kcal: 2100.0, protein: 131.0, carbs: 236.0, fat: 70.0 }} />
 	</story>
 
 	<story name="Over">
-		<Summary eaten={{ kcal: 2320.0, protein: 98.0, carbs: 260.0, fat: 92.0 }} target={{ kcal: 2100.0, protein: 131.0, carbs: 236.0, fat: 70.0 }} />
+		<Summary intl={I18n.english} eaten={{ kcal: 2320.0, protein: 98.0, carbs: 260.0, fat: 92.0 }} target={{ kcal: 2100.0, protein: 131.0, carbs: 236.0, fat: 70.0 }} />
 	</story>
 
 	<style>
@@ -95,6 +97,11 @@ Summary := [].{
 			stroke-width: 11;
 			stroke-linecap: round;
 			transition: stroke-dasharray 400ms ease;
+		}
+
+		/* A dash of no length still has its round ends: a dot, for nothing eaten. */
+		.fill.none {
+			stroke: none;
 		}
 
 		.fill.over {
@@ -139,7 +146,7 @@ Summary := [].{
 
 		.macro {
 			display: grid;
-			grid-template-columns: 4rem minmax(0, 1fr) auto;
+			grid-template-columns: 5.75rem minmax(0, 1fr) auto;
 			align-items: center;
 			gap: 0.6rem;
 			font-size: 0.9rem;
@@ -198,7 +205,7 @@ Summary := [].{
 }
 
 drawn : Plate.Nutrients -> Dom
-drawn = |eaten| Dom.parse(Html.to_str(Summary.view({ eaten, target: { kcal: 2000.0, protein: 125.0, carbs: 225.0, fat: 67.0 } })))
+drawn = |eaten| Dom.parse(Html.to_str(Summary.view({ intl: I18n.english, eaten, target: { kcal: 2000.0, protein: 125.0, carbs: 225.0, fat: 67.0 } })))
 
 expect drawn({ kcal: 500.0, protein: 25.0, carbs: 60.0, fat: 20.0 }).text_of(Tag("strong")) == Ok("500")
 expect drawn({ kcal: 500.0, protein: 25.0, carbs: 60.0, fat: 20.0 }).contains(Text("1,500 kcal left"))

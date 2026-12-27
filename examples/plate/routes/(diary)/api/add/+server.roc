@@ -1,5 +1,6 @@
 import pf.Server
 import pf.Endpoint
+import ../../../../I18n
 import ../../../../Plate
 import ../../../../Query
 import ../../../../Store
@@ -14,7 +15,8 @@ get! = |{ request, .. }| {
 	asked_day = Query.value(request.query, "day")
 	asked_meal = Query.value(request.query, "meal")
 	meal = if (asked_meal.is_empty()) Store.meal_now!()? else Plate.meal_of(asked_meal)
-	hits = Store.search!(query, { limit: 30, except: 0 })?
-	recent = if (query.is_empty()) Store.recent!(12)? else []
+	language = I18n.language(I18n.of_request(request))
+	hits = Store.search!(language, query, { limit: 30, except: 0 })?
+	recent = if (query.is_empty()) Store.recent!(language, 12)? else []
 	Ok({ query, day: if (asked_day.is_empty()) today else asked_day, today, meal, hits, recent })
 }

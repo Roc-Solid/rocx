@@ -1,7 +1,7 @@
 import pf.Server
 import pf.Endpoint
 import time.Date
-import forms.Issues
+import ../../../../I18n
 import ../../../../Plate
 import ../../../../PlateForm
 import ../../../../Session
@@ -27,7 +27,7 @@ post! : { request : Server.Request, params : {}, context : {}, body : Plate.Prof
 post! = |{ body, .. }|
 	match Store.save_profile!(body) {
 		Ok({}) => Ok({})
-		Err(BadZone) => Err(Issues.refusal([{ field: "timezone", code: Custom("zone", "Not a time zone this server knows"), message: "Not a time zone this server knows: try one like Europe/Berlin" }]))
+		Err(BadZone) => Err(I18n.refused("timezone", "zone"))
 		Err(NotFound) => Err(NotFound)
 		Err(DbErr(why)) | Err(BadRow(why)) => Err(DbErr(why))
 	}

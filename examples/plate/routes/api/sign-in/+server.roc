@@ -1,6 +1,6 @@
 import pf.Server
 import pf.Endpoint
-import forms.Issues
+import ../../../I18n
 import ../../../PlateForm
 import ../../../Store
 import ../../../Query
@@ -21,10 +21,7 @@ post! = |{ request, body, .. }| {
 	match Session.sign_in!(body, then) {
 		Ok(answer) => Ok(answer)
 		Err(Open) => Ok(Server.redirect("/"))
-		Err(Wrong) => refused("That isn't the password")
+		Err(Wrong) => Err(I18n.refused("password", "password"))
 		Err(DbErr(why)) => Err(DbErr(why))
 	}
 }
-
-refused : Str -> Try(Server.Response, Endpoint.Refusal)
-refused = |why| Err(Issues.refusal([{ field: "password", code: Custom("wrong", why), message: why }]))

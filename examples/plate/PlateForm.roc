@@ -1,6 +1,7 @@
 import forms.Form
 import forms.Value
 import time.Date
+import I18n
 import Plate
 
 ## The app's forms, each written once with packages/forms. The endpoint a form posts to names the
@@ -59,14 +60,15 @@ PlateForm := [].{
 			sodium: Form.optional("sodium", Value.dec([Min(0.0), Max(100000.0)])),
 			serving: Form.text("serving", [Trim, CollapseSpaces, MaxLength(60)]),
 			serving_grams: Form.optional("serving_grams", Value.dec([Min(0.1), Max(5000.0)])),
-			barcode: Form.text("barcode", [Trim, Matches("^([0-9]{8,14})?$")]),
+			barcode: Form.text("barcode", [Trim]),
 		}.Form
-			.check_at("fat", |it| it.protein + it.carbs + it.fat <= it.per, Custom("too-much", "Protein, carbohydrate and fat weigh more than the amount they're for"))
-			.check_at("serving_grams", |it| it.serving.is_empty() or it.serving_grams.is_ok(), Custom("serving-weight", "Say what the serving weighs"))
+			.check_at("barcode", |it| it.barcode.is_empty() or is_barcode(it.barcode), I18n.custom("barcode"))
+			.check_at("fat", |it| it.protein + it.carbs + it.fat <= it.per, I18n.custom("too-much"))
+			.check_at("serving_grams", |it| it.serving.is_empty() or it.serving_grams.is_ok(), I18n.custom("serving-weight"))
 
 	## A barcode, as printed under its lines: 8 to 14 digits (EAN-8, UPC-A, EAN-13, GTIN-14).
 	barcode : Form(Str)
-	barcode = Form.text("barcode", [Trim, Required, Matches("^[0-9]{8,14}$")]).message("A barcode is 8 to 14 digits")
+	barcode = Form.text("barcode", [Trim]).check(is_barcode, I18n.custom("barcode"))
 
 	## A new recipe: its name and how many servings it makes.
 	recipe : Form(PlateForm.Recipe)
@@ -110,10 +112,37 @@ PlateForm := [].{
 		kg: Form.dec("kg", [Min(25.0), Max(400.0)]),
 	}.Form
 
+	## A photo's estimate, as `estimate` reads it: `items` is its things' JSON (`guesses` reads them).
+	Estimate : { day : Date, meal : Plate.Meal, items : Str }
+
+	## What is left of a photo's estimate, to add to a meal: its things as JSON, since the page keeps
+	## them as a list, each of which a plate can hold.
+	estimate : Form(PlateForm.Estimate)
+	estimate = {
+		day: Form.date("day", [Min("2000-01-01"), Max("2100-12-31")]),
+		meal: PlateForm.meal("meal"),
+		items: Form.text("items", [Required, MaxLength(20_000)]),
+	}.Form.check_at("items", |it| !PlateForm.guesses(it.items).is_empty(), I18n.custom("photo-items"))
+
+	## The things in an estimate's JSON; none when any of them can't be.
+	guesses : Str -> List(Plate.Guess)
+	guesses = |json| {
+		read : Try(List(Plate.Guess), [InvalidJson(Str)])
+		read = Json.parse(json)
+		match read {
+			Ok(items) if items.len() <= 20 and items.all(Plate.plausible) => items
+			_ => []
+		}
+	}
+
 	## The password, when the diary has one.
 	password : Form(Str)
 	password = Form.text("password", [Required, Secret, MaxLength(200)])
 }
+
+## Whether a barcode is 8 to 14 digits.
+is_barcode : Str -> Bool
+is_barcode = |code| code.count_utf8_bytes() >= 8 and code.count_utf8_bytes() <= 14 and code.to_utf8().all(|byte| byte >= '0' and byte <= '9')
 
 expect PlateForm.amount.parse_body("amount=1.5&unit=0&meal=lunch&day=2026-11-22").map_ok(|it| (it.amount, it.unit, it.meal, Date.to_iso_str(it.day))) == Ok((1.5, "0", Lunch, "2026-11-22"))
 # A typed amount, written back as the food's page posts it (D-249): what a typed `send!` sends, its
@@ -137,5 +166,8 @@ expect PlateForm.food.parse_body(oat_bar.replace_each("barcode=0012345678905", "
 expect PlateForm.barcode.parse_body("barcode=+5000159484695+") == Ok("5000159484695")
 expect PlateForm.barcode.parse_body("barcode=123").map_err(|issues| issues.map(|issue| issue.message)) == Err(["A barcode is 8 to 14 digits"])
 expect PlateForm.profile.parse_body("sex=female&birth_year=1990&height_cm=165&weight_kg=62&activity=light&goal=keep&kcal_target=&timezone=Europe%2FBerlin").map_ok(|profile| (profile.sex, profile.activity, profile.goal, profile.kcal_target, profile.timezone)) == Ok((Female, Light, Keep, 0.0, "Europe/Berlin"))
+expect PlateForm.guesses("[{\"name\":\"Rice\",\"grams\":200,\"kcal\":260,\"protein\":5.4,\"carbs\":56,\"fat\":0.6}]").len() == 1
+expect PlateForm.guesses("[{\"name\":\"Rice\",\"grams\":200,\"kcal\":-260,\"protein\":5.4,\"carbs\":56,\"fat\":0.6}]") == []
+expect PlateForm.guesses("soup") == []
 expect PlateForm.recipe.parse_body("name=Overnight+oats&servings=2") == Ok({ name: "Overnight oats", servings: 2 })
 expect PlateForm.ingredient.parse_body("food=12&grams=40").map_ok(|it| it.grams) == Ok(40.0)

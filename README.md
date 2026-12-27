@@ -260,8 +260,9 @@ else installed.
   an Android phone's native views (`rocx dev --android`), with a chime and a buzz when a session
   ends.
 - [`plate`](examples/plate): Plate, a food diary for a phone. The USDA's 7,500 foods seeded into
-  SQLite, packets looked up by barcode in Open Food Facts, recipes, targets worked out from a
-  profile, and trends charted.
+  SQLite, packets looked up by barcode in Open Food Facts, a photo's calories estimated by Claude
+  (packages/ai), recipes, targets worked out from a profile, and trends charted. In English and
+  Polish, and an Android app its own server hands out by a QR code.
 - [`rack`](examples/rack): Rack, a score keeper for letter-tile word games, with no server. Each
   move typed onto its own board and scored as it is typed, in Polish or English tiles, usable by
   keyboard and screen reader; the players, the game in progress and the games played kept on the

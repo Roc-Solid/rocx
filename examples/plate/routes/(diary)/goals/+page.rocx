@@ -1,7 +1,9 @@
 import pf.Html
-import pf.Solid exposing [create_memo!, untrack!]
+import pf.Solid exposing [create_memo!, untrack!, use_context!]
 import forms.LiveForm
 import forms.TextField
+import intl.Language
+import ../../../I18n
 import ../../../Plate
 import ../../../PlateForm
 import ../../../Generated/Api
@@ -12,7 +14,7 @@ import ../../../components/Unsent
 ## active you are, changed by your goal; or a number of your own), and the grams of protein, carbs
 ## and fat in it. As the form is changed, the targets follow, worked out in the browser by the
 ## same `Plate.aim` the server uses.
-meta = { title: "Goals" }
+meta = { title: "title.goals" }
 
 view! = |_| {
 	read = Api.get_goals({})
@@ -27,6 +29,8 @@ view! = |_| {
 Profile := [].{
 	view! : { goals! : () => Plate.Goals } => Html
 	view! = |{ goals! }| {
+		{ intl!, choose!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
 		# The form starts at the profile as it was first read (one read, meant), not as it is read again.
 		profile = untrack!(|| goals!().profile)
 		live = LiveForm.filled!(
@@ -42,7 +46,7 @@ Profile := [].{
 				{ name: "kcal_target", value: if (profile.kcal_target > 0.0) Plate.number(profile.kcal_target) else "" },
 				{ name: "timezone", value: profile.timezone },
 			],
-		)
+		).saying(|issue| I18n.issue(intl!(), issue))
 		# The targets as the form says them now; the saved ones while it says something that isn't a profile.
 		aim! = ||
 			match PlateForm.profile.parse(live.fields!()) {
@@ -50,39 +54,46 @@ Profile := [].{
 				Err(_) => Plate.aim(goals!().profile, goals!().year)
 			}
 		<section class="goals">
-			<h1>Goals</h1>
-			<section class="card aim" aria-label="Your targets">
-				<p class="kcal"><strong>{Plate.whole(aim!().kcal)}</strong> kcal a day</p>
+			<h1>{say!("title.goals")}</h1>
+			<section class="card aim" aria-label={say!("goals.targets")}>
+				<p class="kcal"><strong>{I18n.whole(intl!(), aim!().kcal)}</strong>{" ${say!("goals.a_day")}"}</p>
 				<ul>
-					<li class="protein"><strong>{Plate.grams_label(aim!().protein)}</strong> protein</li>
-					<li class="carbs"><strong>{Plate.grams_label(aim!().carbs)}</strong> carbs</li>
-					<li class="fat"><strong>{Plate.grams_label(aim!().fat)}</strong> fat</li>
+					<li class="protein"><strong>{I18n.grams(intl!(), aim!().protein)}</strong>{" ${say!("goals.protein")}"}</li>
+					<li class="carbs"><strong>{I18n.grams(intl!(), aim!().carbs)}</strong>{" ${say!("goals.carbs")}"}</li>
+					<li class="fat"><strong>{I18n.grams(intl!(), aim!().fat)}</strong>{" ${say!("goals.fat")}"}</li>
 				</ul>
 			</section>
 			<form class="card" method="post" action={live.url()} novalidate data-rocx-keep>
 				<div class="grid">
-					<Choice live={live} name="sex" label="Sex" options={Plate.sexes.map(|each| (Plate.sex_key(each), Plate.sex_label(each)))} />
-					<TextField live={live} name="birth_year" label="Born in" hint="The year." />
-					<TextField live={live} name="height_cm" label="Height (cm)" />
-					<TextField live={live} name="weight_kg" label="Weight (kg)" hint="Logging a weight on Trends changes it." />
+					<Choice live={live} name="sex" label={say!("goals.sex")} options={I18n.sexes(intl!())} />
+					<TextField live={live} name="birth_year" label={say!("goals.born")} hint={say!("goals.born.hint")} />
+					<TextField live={live} name="height_cm" label={say!("goals.height")} />
+					<TextField live={live} name="weight_kg" label={say!("goals.weight")} hint={say!("goals.weight.hint")} />
 				</div>
-				<Choice live={live} name="activity" label="How active you are" options={Plate.activities.map(|each| (Plate.activity_key(each), Plate.activity_label(each)))} />
-				<Choice live={live} name="goal" label="Your goal" options={Plate.goals.map(|each| (Plate.goal_key(each), Plate.goal_label(each)))} />
+				<Choice live={live} name="activity" label={say!("goals.active")} options={I18n.activities(intl!())} />
+				<Choice live={live} name="goal" label={say!("goals.goal")} options={I18n.goals(intl!())} />
 				<div class="grid">
-					<TextField live={live} name="kcal_target" label="Your own energy target (kcal)" hint="Leave it empty to have it worked out." />
-					<TextField live={live} name="timezone" label="Time zone" hint="As Europe/Berlin or America/New_York: when your day starts." autocomplete="off" />
+					<TextField live={live} name="kcal_target" label={say!("goals.own")} hint={say!("goals.own.hint")} />
+					<TextField live={live} name="timezone" label={say!("goals.zone")} hint={say!("goals.zone.hint")} autocomplete="off" />
 				</div>
-				<p class="saved" aria-live="polite">{if (live.accepted!()) "Saved." else ""}</p>
+				<p class="saved" aria-live="polite">{if (live.accepted!()) say!("saved") else ""}</p>
 				<Unsent live={live} />
-				<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) "Saving…" else "Save"}</button>
+				<button class="button" type="submit" disabled={live.pending!()}>{if (live.pending!()) say!("saving") else say!("save")}</button>
 			</form>
 			<p class="quiet small">
-				The energy a day is the Mifflin–St Jeor estimate of the energy you use at rest, times a factor for how active you are, then less or more for your goal; never under 1,200 kcal. Protein, carbs and fat are 25%, 45% and 30% of it. It's an estimate: your weight over a few weeks says how right it is.
+				{say!("goals.how")}
 			</p>
+			<section class="card settings">
+				<label for="language">{say!("goals.language")}</label>
+				<select id="language" on:change.value={choose!}>
+					{...I18n.supported.map(|data| <option key={data.tag} value={data.tag} lang={data.tag} selected={data.tag == intl!().tag()}>{data.name}</option>)}
+				</select>
+				<a class="button quiet" href={Paths.phone}>{say!("goals.phone")}</a>
+			</section>
 			{if goals!().locked {
 				<form method="post" action="/auth/sign-out">
 					<input type="hidden" name="then" value="/sign-in" />
-					<button class="button quiet" type="submit">Sign out</button>
+					<button class="button quiet" type="submit">{say!("goals.sign_out")}</button>
 				</form>
 			}}
 		</section>
@@ -125,7 +136,7 @@ Choice := [].{
 		select {
 			width: 100%;
 			min-width: 0;
-			min-height: 2.6rem;
+			min-height: 2.75rem;
 			padding: 0.4rem 0.5rem;
 			border: 1px solid var(--line-strong);
 			border-radius: 0.55rem;
@@ -209,8 +220,10 @@ Choice := [].{
 		display: grid;
 	}
 
+	/* Their inputs in a line, though only some have a hint over them. */
 	.grid {
 		display: grid;
+		align-items: end;
 		grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
 		gap: 0 0.75rem;
 	}
@@ -224,6 +237,24 @@ Choice := [].{
 
 	button {
 		justify-self: start;
+	}
+
+	.settings {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.settings label {
+		font-weight: 600;
+	}
+
+	.settings select {
+		min-height: 2.75rem;
+		padding: 0.4rem 0.5rem;
+		border: 1px solid var(--line-strong);
+		border-radius: 0.55rem;
 	}
 
 	.small {

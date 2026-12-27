@@ -1,16 +1,20 @@
 import pf.Html
-import pf.Server
+import pf.Solid exposing [use_context!]
 import forms.LiveForm
+import intl.Language
+import ../I18n
 
 ## Why a form's last send failed, over its button, when it isn't what was typed (that shows at the
 ## fields): the server failed, the record is gone, or no answer came. Nothing while nothing did.
 Unsent := [].{
 	view! : { live : LiveForm } => Html
-	view! = |{ live }|
+	view! = |{ live }| {
+		{ intl!, .. } = use_context!(Language.language_context)
 		<>{match live.problem!() {
-			Ok(problem) => <p class="unsent" role="alert">{Server.explain(problem)}</p>
+			Ok(problem) => <p class="unsent" role="alert">{I18n.problem(intl!(), problem)}</p>
 			Err(_) => <></>
 		}}</>
+	}
 
 	<style>
 		.unsent {
