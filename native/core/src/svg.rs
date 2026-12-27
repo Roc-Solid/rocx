@@ -7,8 +7,8 @@
 //! `transform`s are multiplied down the tree into one matrix a shape, and paint is resolved: a
 //! presentation attribute, then the stylesheet's rules, then the `style` attribute, inherited as SVG
 //! inherits it (`fill`, `stroke`, their widths, caps, joins, dashes and opacities), `currentColor` the
-//! CSS `color`, a group's `opacity` multiplied into its shapes. `<text>` is drawn at its `x`/`y`
-//! with its `text-anchor`, `font-size`, `font-weight`, `text-transform` and tabular digits.
+//! CSS `color`, a group's `opacity` multiplied into its shapes. `<text>` is drawn at its `x`/`y`,
+//! moved by its `dx`/`dy`, with its `text-anchor`, `font-size`, `font-weight`, `text-transform` and tabular digits.
 //!
 //! A `<use>` draws the element its `href` names, moved by its `x` and `y` and inheriting from it;
 //! `<defs>`' content and `<symbol>`s are drawn only so. An `<img>` of an SVG file is drawn the same
@@ -682,6 +682,15 @@ pub fn opacity(value: &str) -> Option<f32> {
     Some(number.clamp(0.0, 1.0))
 }
 
+/// A text's `dx` or `dy`, in the drawing's units: a number, `px`, or `em`s of its font.
+pub fn shift(value: &str, font_size: f32) -> f32 {
+    let value = value.trim();
+    match value.strip_suffix("em") {
+        Some(ems) => ems.trim().parse::<f32>().map_or(0.0, |ems| ems * font_size),
+        None => value.trim_end_matches("px").trim().parse().unwrap_or(0.0),
+    }
+}
+
 /// What one `<svg>` draws: its user space (`viewBox`), and its shapes and texts in order.
 #[derive(Default)]
 pub struct Drawing {
@@ -797,6 +806,15 @@ pub fn view_box(text: &str) -> Option<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_texts_shift_is_in_its_fonts_ems_or_plain() {
+        assert_eq!(shift("1.9em", 14.0), 1.9 * 14.0);
+        assert_eq!(shift(" -0.5em ", 12.0), -6.0);
+        assert_eq!(shift("6", 14.0), 6.0);
+        assert_eq!(shift("6px", 14.0), 6.0);
+        assert_eq!(shift("2%", 14.0), 0.0, "not a length it can say: where it was");
+    }
 
     #[test]
     fn paths_are_made_plain() {

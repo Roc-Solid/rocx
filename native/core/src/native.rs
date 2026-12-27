@@ -2825,7 +2825,12 @@ impl<'a> Projection<'a> {
                     own.tabular = computed
                         .get("font-variant-numeric")
                         .is_some_and(|numeric| numeric.contains("tabular-nums"));
-                    drawing.text(&text, at("x"), at("y"), matrix, &own);
+                    // Moved from there by `dx` and `dy` (`0.32em`, how a label is centred on a line).
+                    let moved = |name: &str| {
+                        attr(name).map_or(0.0, |value| svg::shift(&value, own.font_size))
+                    };
+                    let (x, y) = (at("x") + moved("dx"), at("y") + moved("dy"));
+                    drawing.text(&text, x, y, matrix, &own);
                     return;
                 }
                 other => {
