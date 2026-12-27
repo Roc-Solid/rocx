@@ -284,7 +284,7 @@ post, a `<NoHydration>`'s parts, a page that reads a value outside its markup.
   `rocx build` alone (`just examples-release`).
 - **`rocx build`**: the build to deploy. `dist/server`, built `--opt=speed --specialize=no` on a
   host with the database engine the program names alone, and `dist/static`, with the app's wasm built
-  `--opt=speed --specialize=yes` (there is no second try: a
+  `--opt=size --specialize=yes` (D-284; there is no second try: a
   build the compiler can't specialize fails, and says so), cut by page where the app has two or
   more, the engine's with the features and functions it uses, and start.js minified and shaken to match, each file that compresses
   with a brotli copy and a gzip copy beside it, which the server sends a browser that takes brotli,
@@ -370,8 +370,9 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-270 `Storage` is what the device keeps; files a server keeps are packages/file-storage
 - D-271 A list kept on the device: `Storage.list`, SQLite on a phone with no SQL in an app (changed by D-273)
 - D-273 A page shows a list kept on the device as a signal
-- D-279 An app's wasm is its Roc alone: the engine is a wasm of its own in the browser, and a phone runs the same file
+- D-279 An app's wasm is its Roc alone: the engine is a wasm of its own in the browser, and a phone runs the same file (changed by D-284)
 - D-283 A page asks the phone about its updates, and an engine's parts are found in the app's wasm
+- D-284 An app's wasm is built for size, in a browser and on a phone
 
 ### Components and signals (Solid 2.0)
 

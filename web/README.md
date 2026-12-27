@@ -130,7 +130,7 @@ runs over, D-279). The server names the first two with its version of them (`?v=
 is named by its bytes, so a browser keeps all three a year, and the engine across the app's deploys, until
 the app uses something of it that it didn't or rocx changes. `rocx build`
 (`dist/`, `--image` and `--static` alike) minifies start.js (D-075) and builds the app's wasm
-`--opt=speed`; `rocx dev` and the tests use start.js and the engine as written (`/rocx/engine.wasm`, with
+`--opt=size` (D-284); `rocx dev` and the tests use start.js and the engine as written (`/rocx/engine.wasm`, with
 everything it can do).
 
 **The two modules** share one memory, one table and one stack, the engine's. The app's wasm imports them and
@@ -2064,7 +2064,7 @@ Chromium and in Gecko) and on the phone's, step by step, against documents recor
 "Tests"); CI runs it.
 
 **`test/platform.test.mjs`** builds the test app (`test/app`, in rocx) several ways: the profile
-from the dev backend and optimized (`--opt=speed`), mounted from nothing (`main.roc`), and each
+from the dev backend and optimized (`--opt=size`), mounted from nothing (`main.roc`), and each
 `*_app.roc`, an app whose root is one of the `.rocx` files, as a test needs it. Most tests render a
 page as the server would, from the answers a scripted server gave, hydrate it strictly in a
 browser, then click and type. They cover loading and failures; control flow and rows; names markup

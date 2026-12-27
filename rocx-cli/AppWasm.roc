@@ -16,6 +16,11 @@ AppWasm := [].{
 	## `pages.txt` where it is cut), and one for what is made on the way.
 	Asked : { program : Str, level : Str, paged : Bool, out : Str, scratch : Str }
 
+	## The `--opt` an app's wasm is built at to ship, a browser's and a phone's alike (D-284), unless the
+	## command says another: for size. A page's time is the engine's, which is built for speed (D-205).
+	shipped : Str
+	shipped = "size"
+
 	## `asked` built: `roc build` run by `build!`, given its arguments (each command says its reports its
 	## own way). Lambda sets are specialized but by the dev backend, which is asked for the shortest build.
 	app! : { zig : Str, build! : List(Str) => Try({}, [Failed(Str)]) }, Asked => Try(Wasm.Made, [Failed(Str)])

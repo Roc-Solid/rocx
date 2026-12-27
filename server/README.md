@@ -2301,12 +2301,11 @@ The repository's JavaScript does the same through `test/repo.mjs` (`buildHost`, 
 
 An app with routes is built to deploy with `rocx build [dir] [--out dist] [--target …]` (D-107),
 which needs no Node: the browser's copy and its wasm, then the server's host when it changed and
-the app on it, optimized for speed (boxy, as above), into `dist/server`, with what it serves in
+the app on it, optimized for speed (boxy, as above; the browser's wasm for size, D-284), into `dist/server`, with what it serves in
 `dist/static`. The wasm of an app with two or more pages is cut by page there (D-226):
 `dist/static/rocx/app.wasm` is main (over the engine's, `engine-<16 hex digits>.wasm`, D-279), beside it `chunk-<16 hex digits>.wasm` for the code only some
 pages reach, and `pages.txt`, which the server reads as it starts (deploy the folder whole: a
-server started without the manifest names no chunks, and its pages can't run). `--opt speed|size|dev` (D-111) builds both programs at that level instead (the
-default is `speed`); `rocx dev` builds both at `dev` unless its `--opt`
+server started without the manifest names no chunks, and its pages can't run). `--opt speed|size|dev` (D-111) builds both programs at that level instead; `rocx dev` builds both at `dev` unless its `--opt`
 says another. `rocx build --image` (D-099) writes the release as a container image itself, with no
 Dockerfile and no Docker (`<name>.tar`, for `docker load -i`), and `--static` (D-073) every page as
 files.

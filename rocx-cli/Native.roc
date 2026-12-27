@@ -125,7 +125,8 @@ Native := [].{
 	}
 
 	## `client`'s program built for a phone (D-267), at `--opt=<opt>`: `app.wasm` in `out`, the app's Roc
-	## alone, as a browser has it, but whole: every page is in it. Its reports at their .rocx lines;
+	## alone, as a browser has it, but whole: every page is in it. An app of one page has the browser's file
+	## (D-284). Its reports at their .rocx lines;
 	## warnings alone are shown.
 	module! : { rocx : Str, roc : Str, opt : Str, client : Str, out : Str } => Try({}, [Failed(Str)])
 	module! = |asked| {

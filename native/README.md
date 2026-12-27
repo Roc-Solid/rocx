@@ -1211,7 +1211,9 @@ order, while the machine was quiet. No phone in the hand, and nothing on iOS, wa
 | memory (PSS), board; table | 40; 99 MB | 48; 105 MB | |
 | APK, board; table | 5.7; 4.5 MB | 7.6; 6.2 MB | |
 
-board's `app.wasm` is 1,624 KB, 287 KB with brotli; the table's 193 KB and 48 KB.
+board's `app.wasm` was 1,624 KB, 287 KB with brotli; the table's 193 KB and 48 KB. Built for size since
+(D-284, 2026-12-27): 1,026 and 194 KB; 100 and 30 KB. The table's taps then take 0.84 to 1.10 times what they
+did, and Rack's first frame 38 ms in place of 32.
 
 Before D-267, on 2026-11-23, with the app's Roc compiled into `libapp.so`:
 

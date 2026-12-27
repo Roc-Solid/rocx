@@ -903,7 +903,7 @@ examples *names: server-host web-host
 
 # Every example app, and every package's example (or the ones named: `just examples-release journal
 # packages/auth/example`), as it is deployed: `rocx build` (its server --opt=speed with the database
-# engine its program names, its browser's wasm --opt=speed too), then its node tests against a server
+# engine its program names, its browser's wasm --opt=size), then its node tests against a server
 # built --opt=speed (`ROCX_TEST_OPT=speed`, which buildForTests reads). The compiler's optimized
 # build meets bugs a dev build doesn't (test/compiler-bugs/), and `rocx check` and `just examples`
 # check the dev build. Slow (each server built for speed twice); run it before a compiler pin bump,

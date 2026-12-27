@@ -19162,7 +19162,7 @@ to Google Play.
 
 ## D-279 An app's wasm is its Roc alone: the engine is a wasm of its own in the browser, and a phone runs the same file
 
-**Status.** Current (2026-12-27).
+**Status.** Changed by D-284 (2026-12-27: an app's wasm is built for size again).
 
 **Context.** An app's `app.wasm` in a browser was its Roc and rocx-engine linked into one module, by the
 compiler or, for an app cut by page (D-226), by rocx. On a phone it was another module, the same Roc linked
@@ -19430,3 +19430,58 @@ stays false until the app is installed again.
 examples/pomodoro's test that its engine opens no stream; Rack's in both browsers (one to install said, and nothing
 asked again in a browser). On the Android 16 emulator, a copy of Rack with a file server: an update shown 2.4 s after
 it was there, started by its button, then a newer one for another host, to install. Not on iOS, which takes no updates yet.
+
+## D-284 An app's wasm is built for size, in a browser and on a phone
+
+**Status.** Current (2026-12-27).
+
+**Context.** D-279 built an app's wasm for speed (`--opt=speed`), as the engine no longer counted against the
+app. A first visit then downloaded more, most of it for that. A phone's module was built for speed from the start (D-267):
+the spike before it had noted one built for size as up to 9 times slower in an interpreter. The module that ships
+doesn't show that (below), and why the spike's did isn't known. The maintainer asked for the browser's to go back to size, and for one level for both
+front ends, if the phone loses little by it.
+
+**Options.**
+
+1. Speed for both, as it was.
+2. Size in a browser, speed on a phone: two builds of one program.
+3. Size for both.
+
+**Decision.** 3. `AppWasm.shipped` is the one place that says it, for `rocx build` (`--static`, `--image`, `--android`,
+its updates and `--ios` too), the docs site and the tests. `--opt speed` builds an app for speed still. The engine
+stays built for speed (D-205), and the server too.
+
+**What it gives.** The app's own wasm, brotli, built for speed and for size:
+
+| | speed | size |
+|---|---|---|
+| js-framework-benchmark's keyed page | 41 KB | 30 KB |
+| examples/journal, a phone's | 142 KB | 99 KB |
+| Rack, a phone's | 235 KB | 172 KB |
+| examples/board, a phone's | 275 KB | 194 KB |
+
+An app with one page is byte for byte the same file in both front ends. One with more pages still has two (D-279): a
+browser's is cut by page, a phone's is whole.
+
+**Costs.** Little time, as most of it is the engine's and the page's. Size against speed, medians:
+
+| | in Chromium | on an Android 16 emulator, interpreted |
+|---|---|---|
+| the keyed table: create 1,000 rows | 0.99x | 1.06x |
+| replace them; append 1,000 | 0.98x; 1.04x | 1.10x; 1.10x |
+| update every tenth; swap; clear | 1.02x; 1.02x; 0.96x | 0.84x; 0.97x; 1.04x |
+| Roc alone: a loop over numbers; lists | 0.85x; 0.97x | 1.14x; 1.00x |
+| Roc alone: text; a list sorted | 1.20x; 1.52x | 0.97x; 1.30x |
+
+Rack's first frame on the emulator: 38 ms, 32 before. The docs site's front page, rendered in Node from one file: 340
+µs, 279 before; the file, with the engine: 701 KB, 880 before.
+
+"Roc alone" is a handler that does nothing but compute (0.1 to 3 ms each). Chromium's "update every tenth" is the second of two runs, on a quiet
+machine; the first, begun under load, said 1.22x. An app that computes for long can say
+`--opt speed`. Not measured on a phone in the hand, nor on iOS.
+
+**Reversible.** Yes: one word.
+
+**Tested.** `BuildArgs`' expects; the web platform's suites in Chromium and Gecko, whose optimized builds are
+for size now; every example app's; the docs site's; the CLI's. On the Android 16 emulator, Rack: a game begun and
+words laid. The table's phone file compared with its browser's, byte for byte.

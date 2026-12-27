@@ -4,7 +4,7 @@
 ## version has it built) with the database engine the app's program names alone (D-104:
 ## `Hosts.release_platform!`), the server optimized for speed with boxy lowering (`--specialize=no`,
 ## D-064; `ROCX_SPECIALIZE=yes` asks for specialization) for the target (this machine's by
-## default; a musl target is a static Linux executable), and the browser's wasm optimized for speed too,
+## default; a musl target is a static Linux executable), and the browser's wasm for size,
 ## its lambda sets specialized (as `rocx build --static` builds it: D-279). Then `<out>` holds what is
 ## deployed:
 ##
@@ -188,8 +188,8 @@ Release := [].{
 		if pages {
 			Term.step!(
 				styled,
-				"browser wasm · --opt=${Release.level(asked.opt, "speed")}",
-				|| Static.browser!(tools, dir, client, Release.level(asked.opt, "speed")),
+				"browser wasm · --opt=${Release.level(asked.opt, AppWasm.shipped)}",
+				|| Static.browser!(tools, dir, client, Release.level(asked.opt, AppWasm.shipped)),
 			)?
 		}
 		stage = "${asked.out}.building"

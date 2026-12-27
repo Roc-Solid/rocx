@@ -10,6 +10,7 @@
 ## - The words before D-107 are refused, each saying what to write: `--image <file.tar>` and
 ##   `<dir> --static <out>` are `--out`'s; several directories are `rocx generate`'s.
 import Android
+import AppWasm
 import Fs
 import Hosts
 import Image
@@ -178,7 +179,7 @@ BuildArgs := [].{
 			Ok(Static({ dir, out: out("dist"), base: $base, routes: $routes, built: $built, flags }))
 		} else if phone {
 			at = if (given.is_empty()) Beside else Given(Fs.resolve(cwd, [given]))
-			opt = if ($opt.is_empty()) "speed" else $opt
+			opt = if ($opt.is_empty()) AppWasm.shipped else $opt
 			stories = before.contains("--stories")
 			host_only = before.contains("--host-only")
 			if android {
@@ -210,9 +211,9 @@ expect BuildArgs.read(["--image"], "/w/Acme Notes") == Ok(Image({ dir: "/w/Acme 
 expect BuildArgs.read(["app", "--image", "--out", "build/app.tar", "--tag", "ghcr.io/x/app", "--target", "x64musl"], "/w") == Ok(Image({ dir: "/w/app", file: "/w/build/app.tar", tag: "ghcr.io/x/app:latest", target: Some(X64Musl), opt: "" }))
 expect BuildArgs.read(["--static", "site", "--out", "site/dist", "--base", "/docs/", "--route", "/a.json", "--built", "b", "--", "--context-file", "c.txt"], "/w") == Ok(Static({ dir: "/w/site", out: "/w/site/dist", base: "/docs/", routes: ["/a.json"], built: Some("/w/b"), flags: ["--context-file", "c.txt"] }))
 expect BuildArgs.read(["app", "--static"], "/w") == Ok(Static({ dir: "/w/app", out: "/w/app/dist", base: "/", routes: [], built: None, flags: [] }))
-expect BuildArgs.read(["app", "--android"], "/w") == Ok(Android({ dir: "/w/app", out: Beside, origin: Setting, id: "", label: "", google: Setting, handoff: "/auth/app", opt: "speed", shrink: Bool.False, trust: None, stories: Bool.False, host_only: Bool.False, updates: Setting, makes: App }))
+expect BuildArgs.read(["app", "--android"], "/w") == Ok(Android({ dir: "/w/app", out: Beside, origin: Setting, id: "", label: "", google: Setting, handoff: "/auth/app", opt: "size", shrink: Bool.False, trust: None, stories: Bool.False, host_only: Bool.False, updates: Setting, makes: App }))
 expect BuildArgs.read(["--android", "app", "--origin", "https://app.acme.example/", "--id", "dev.acme.app", "--label", "Acme", "--google", "", "--handoff", "", "--shrink", "--trust", "ca.pem", "--opt", "dev", "--stories", "--host-only", "--updates", "/updates", "--update", "--out", "acme.apk"], "/w") == Ok(Android({ dir: "/w/app", out: Given("/w/acme.apk"), origin: Given(At("https://app.acme.example")), id: "dev.acme.app", label: "Acme", google: Given(""), handoff: "", opt: "dev", shrink: Bool.True, trust: Some("/w/ca.pem"), stories: Bool.True, host_only: Bool.True, updates: Given("/updates"), makes: Update }))
-expect BuildArgs.read(["app", "--ios", "--no-server", "--id", "dev.acme.app"], "/w") == Ok(Ios({ dir: "/w/app", out: Beside, origin: Given(NoServer), id: "dev.acme.app", label: "", opt: "speed", trust: None, stories: Bool.False, host_only: Bool.False }))
+expect BuildArgs.read(["app", "--ios", "--no-server", "--id", "dev.acme.app"], "/w") == Ok(Ios({ dir: "/w/app", out: Beside, origin: Given(NoServer), id: "dev.acme.app", label: "", opt: "size", trust: None, stories: Bool.False, host_only: Bool.False }))
 expect {
 	refused = |args|
 		match BuildArgs.read(args, "/w") {

@@ -1,7 +1,7 @@
 ## `rocx build [dir] --static [--out dist] [--base /path/] [--route <path>]… [--built <build>] [--
 ## server options…]` (D-073, D-107): the app as static files, for a host with no server (GitHub
 ## Pages, a CDN, a benchmark's folder). rocx builds the app as for production (its code generated,
-## the server from Roc's dev backend, the browser's wasm optimized for speed), starts its server on a free port, and asks it
+## the server from Roc's dev backend, the browser's wasm optimized for size), starts its server on a free port, and asks it
 ## for every page: `/`, each page whose path has no params, each `--route`, and every page those
 ## link to (`<a href>` on this site), each written as `<path>/index.html` with its URLs under
 ## `--base`; what a `--route` or a link answers that isn't a page (`/openapi.json`) is written at its
@@ -166,7 +166,7 @@ Static := [].{
 	## The app at `dir` built into `build`, as for production: rocx build (the browser's copy in
 	## `build/client`, no stories), the server's host when it changed, the server from Roc's dev
 	## backend (it only renders the pages, here; its build takes a fraction of LLVM's), and the
-	## browser's wasm optimized for speed (as the docs site's is). `rocx` is the
+	## browser's wasm optimized for size (as the docs site's is). `rocx` is the
 	## app's root (`Hosts.root_of!`).
 	build! : Str, Str, Str => Try({}, [Failed(Str)])
 	build! = |dir, into, rocx| {
@@ -200,7 +200,7 @@ Static := [].{
 		Term.step!(
 			styled,
 			"browser wasm",
-			|| Static.browser!(tools, dir, client, "speed"),
+			|| Static.browser!(tools, dir, client, AppWasm.shipped),
 		)
 	}
 

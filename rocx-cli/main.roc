@@ -405,7 +405,7 @@ call! = |name, args| {
 				Err(Failed(why)) => return Err(Failed(Value.problem(why)))
 			}
 		return
-			match Static.browser!(tools, home, Value.str(arg(1)), Value.str_or(arg(2), "speed")) {
+			match Static.browser!(tools, home, Value.str(arg(1)), Value.str_or(arg(2), AppWasm.shipped)) {
 				Ok({}) => Ok(Null)
 				Err(Failed(why)) => Err(Failed(Value.problem(why)))
 			}
@@ -424,7 +424,7 @@ call! = |name, args| {
 		return
 			match AppWasm.app!(
 				{ zig: tools.zig, build!: |given| Static.roc_build!(tools, given, "the browser's build") },
-				{ program: field("program"), level: Value.str_or(Value.field(asked, "level"), "speed"), paged: Value.bool_or(Value.field(asked, "paged"), Bool.False), out: field("out"), scratch: field("scratch") },
+				{ program: field("program"), level: Value.str_or(Value.field(asked, "level"), AppWasm.shipped), paged: Value.bool_or(Value.field(asked, "paged"), Bool.False), out: field("out"), scratch: field("scratch") },
 			) {
 				Ok(made) => Ok(Text(made.chunks.to_str()))
 				Err(Failed(why)) => Err(Failed(Value.problem(why)))

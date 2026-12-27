@@ -326,13 +326,13 @@ view! = |_| {
 					<tbody>
 						<tr><td><code>--opt=size</code>, one file</td><td>{Facts.fact!("size_bytes")}</td><td>{Facts.fact!("size_gzip")}</td><td>{Facts.fact!("size_brotli")}</td><td>{Facts.fact!("size_render_us")} µs</td></tr>
 						<tr><td><code>--opt=speed</code>, one file</td><td>{Facts.fact!("speed_bytes")}</td><td>{Facts.fact!("speed_gzip")}</td><td>{Facts.fact!("speed_brotli")}</td><td>{Facts.fact!("speed_render_us")} µs</td></tr>
-						<tr class="chosen"><td><code>--opt=speed</code>, cut by page <span class="chosen-mark">this site</span></td><td>{Facts.fact!("client_bytes")}</td><td>{Facts.fact!("client_gzip")}</td><td>{Facts.fact!("client_brotli")}</td><td>{Facts.fact!("client_render_us")} µs</td></tr>
+						<tr class="chosen"><td><code>--opt=size</code>, cut by page <span class="chosen-mark">this site</span></td><td>{Facts.fact!("client_bytes")}</td><td>{Facts.fact!("client_gzip")}</td><td>{Facts.fact!("client_brotli")}</td><td>{Facts.fact!("client_render_us")} µs</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
-				<code>--opt=size</code> makes a smaller file; <code>rocx build</code> builds for speed, since a page
-				loads its own code alone and keeps the engine (<code>rocx build --opt size</code> builds the other way).
+				<code>rocx build</code> builds an app's wasm for size, for a browser and for a phone: most of a page's
+				time is the engine's, which is built for speed (<code>rocx build --opt speed</code> builds the app for speed too).
 				All three specialize Roc's lambda sets, which is what lets the wasm be cut by page. Compiling this site's wasm
 				took {Facts.fact!("client_compile_ms")} ms in Node. The page's JavaScript, <code>start.js</code> with
 				<code>engine.js</code> minified as rocx writes it into the browser's copy, is

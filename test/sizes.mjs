@@ -2,7 +2,7 @@
 // What each app's browser downloads, as a release ships it: its wasm (app.wasm: main, where it is cut by
 // page), the engine's it runs over (kept across the app's deploys, D-279) and start.js, raw, gzipped and
 // brotli'd (quality 11), in KB. An example's as its tests built it (`just examples`: packages/testing's
-// buildForTests builds the browser's half as `rocx build` does, --opt=speed over an engine with the
+// buildForTests builds the browser's half as `rocx build` does, --opt=size over an engine with the
 // features its code uses), the docs site's as `just site` copies it (site/dist/rocx/). Only what is
 // built is measured.
 //

@@ -193,7 +193,7 @@ function exclusive(what, act) {
 // ---- 3. The wasm ----
 
 /** The site's browser half as `rocx build` makes an app's (rocx-cli/Static.roc's `browser!`, by
- * `rocx internal`): its wasm (--opt=speed, cut by page), the engine's with the features the site's code
+ * `rocx internal`): its wasm (--opt=size, cut by page), the engine's with the features the site's code
  * uses and no panic's message, and start.js with only what those reach. A dev build has the engine whole
  * (every feature, and panics' messages) and start.js whole. */
 function browserHalf() {

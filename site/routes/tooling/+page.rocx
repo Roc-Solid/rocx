@@ -282,7 +282,7 @@ view! = |_|
 			</p>
 			<p>
 				For a release, <code>rocx build</code> compiles the browser's wasm with
-				<code>--opt=speed --specialize=yes</code> and, where the app has two or more pages, cuts it by
+				<code>--opt=size --specialize=yes</code> and, where the app has two or more pages, cuts it by
 				page: <code>dist/static/rocx/app.wasm</code>, the chunks beside it and <code>pages.txt</code>,
 				which says which chunks each page loads
 				(<a href={"${Paths.platform_browser}#split"}>a page loads its own code</a>). Beside them is the

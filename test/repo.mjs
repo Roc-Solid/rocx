@@ -139,7 +139,7 @@ export function phoneModule() {
 
 /** `program` (a .roc file on the browser's platform) built into the wasm `output` as `rocx build` makes an
  * app's: its Roc alone, which runs over the engine (`webEngine`) and over a phone's module. */
-export function buildWasm(program, output, { opt = "speed" } = {}) {
+export function buildWasm(program, output, { opt = "size" } = {}) {
 	const dir = `${output}.build`;
 	appWasm({ program, level: opt, paged: false, out: dir, scratch: dir });
 	mkdirSync(dirname(output), { recursive: true });
@@ -150,7 +150,7 @@ export function buildWasm(program, output, { opt = "speed" } = {}) {
 
 /** `program` (an app's paged root: `browserProgram`) built and cut by page (D-226), into the folder
  * `out`: app.wasm (main), the chunks and pages.txt. The number of chunks. */
-export function buildPagedWasm(program, out, { opt = "speed" } = {}) {
+export function buildPagedWasm(program, out, { opt = "size" } = {}) {
 	rmSync(out, { recursive: true, force: true });
 	const scratch = `${out}-scratch`;
 	const chunks = appWasm({ program, level: opt, paged: true, out, scratch });

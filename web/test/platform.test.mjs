@@ -39,7 +39,7 @@ function run(command, args) {
 }
 
 /** The app through rocx, and the browser's copy; the host; then each app, the profile from the dev
- * backend and optimized, the others as the server's half (dev backend) or the browser's (for speed). */
+ * backend and optimized, the others as the server's half (dev backend) or the browser's (for size). */
 if (!skip) {
 	run(rocxBinary(), ["generate", join(here, "app"), "--client", join(out, "app-client")]);
 	// A dev build of D-052's component (`rocx generate --dev`), for the warning of a read in a
@@ -52,8 +52,8 @@ if (!skip) {
 	run(rocxBinary(), ["generate", devApp, "--dev"]);
 	for (const [name, app, opt] of [
 		["app-dev", join(here, "app", "main.roc"), "dev"],
-		["app-speed", join(here, "app", "main.roc"), "speed"],
-		["picks", join(here, "app", "picks_app.roc"), "speed"],
+		["app-release", join(here, "app", "main.roc"), "size"],
+		["picks", join(here, "app", "picks_app.roc"), "size"],
 		["nested", join(here, "app", "nested_app.roc"), "dev"],
 		["scroller", join(here, "app", "scroller_app.roc"), "dev"],
 		["places", join(here, "app", "places_app.roc"), "dev"],
@@ -73,33 +73,33 @@ if (!skip) {
 		["fades", join(here, "app", "fades_app.roc"), "dev"],
 		["flights", join(here, "app", "flights_app.roc"), "dev"],
 		["echo-server", join(here, "app", "echo_app.roc"), "dev"],
-		["echo", join(out, "app-client", "echo_app.roc"), "speed"],
+		["echo", join(out, "app-client", "echo_app.roc"), "size"],
 		["docs-server", join(here, "app", "docs_app.roc"), "dev"],
-		["docs", join(out, "app-client", "docs_app.roc"), "speed"],
+		["docs", join(out, "app-client", "docs_app.roc"), "size"],
 		["alone", join(here, "app", "alone_app.roc"), "dev"],
 		["raw", join(here, "app", "raw_app.roc"), "dev"],
 		["names", join(here, "app", "names_app.roc"), "dev"],
 		["fields", join(here, "app", "fields_app.roc"), "dev"],
 		["document-server", join(here, "app", "document_app.roc"), "dev"],
-		["document", join(out, "app-client", "document_app.roc"), "speed"],
+		["document", join(out, "app-client", "document_app.roc"), "size"],
 		["wrapped-server", join(here, "app", "wrapped_app.roc"), "dev"],
 		["wrapped", join(out, "app-client", "wrapped_app.roc"), "dev"],
 		["titles-server", join(here, "app", "titles_app.roc"), "dev"],
-		["titles", join(out, "app-client", "titles_app.roc"), "speed"],
+		["titles", join(out, "app-client", "titles_app.roc"), "size"],
 		["effects-server", join(here, "app", "effects_app.roc"), "dev"],
-		["effects", join(out, "app-client", "effects_app.roc"), "speed"],
+		["effects", join(out, "app-client", "effects_app.roc"), "size"],
 		["form-server", join(here, "app", "form_app.roc"), "dev"],
-		["form", join(out, "app-client", "form_app.roc"), "speed"],
+		["form", join(out, "app-client", "form_app.roc"), "size"],
 		["reads-server", join(here, "app", "reads_app.roc"), "dev"],
-		["reads", join(out, "app-client", "reads_app.roc"), "speed"],
+		["reads", join(out, "app-client", "reads_app.roc"), "size"],
 		["channels-server", join(here, "app", "channels_app.roc"), "dev"],
-		["channels", join(out, "app-client", "channels_app.roc"), "speed"],
+		["channels", join(out, "app-client", "channels_app.roc"), "size"],
 		["pending-server", join(here, "app", "pending_app.roc"), "dev"],
-		["pending", join(out, "app-client", "pending_app.roc"), "speed"],
+		["pending", join(out, "app-client", "pending_app.roc"), "size"],
 		["planner-server", join(here, "app", "planner_app.roc"), "dev"],
-		["planner", join(out, "app-client", "planner_app.roc"), "speed"],
+		["planner", join(out, "app-client", "planner_app.roc"), "size"],
 		["actions-server", join(here, "app", "actions_app.roc"), "dev"],
-		["actions", join(out, "app-client", "actions_app.roc"), "speed"],
+		["actions", join(out, "app-client", "actions_app.roc"), "size"],
 	]) {
 		buildWasm(app, join(out, `${name}.wasm`), { opt });
 	}
@@ -244,7 +244,7 @@ eachEngine("the web platform in a browser", { skip }, (engine) => {
 		await browser?.close();
 	});
 
-	for (const build of ["app-dev.wasm", "app-speed.wasm"]) {
+	for (const build of ["app-dev.wasm", "app-release.wasm"]) {
 		const dir = mkdtempSync(join(tmpdir(), "rocx-signals-"));
 		if (!skip) cpSync(join(out, build), join(dir, "app.wasm"));
 		cpSync(join(web, "engine.js"), join(dir, "engine.js"));

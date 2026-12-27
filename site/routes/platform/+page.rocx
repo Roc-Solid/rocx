@@ -242,7 +242,7 @@ view! = |_|
 			/>
 			<p>
 				<code>rocx build</code> turns the <code>.rocx</code> files into Roc and compiles the browser's copy
-				to wasm. It compiles the server's program, both optimized for speed, and links it
+				to wasm. It compiles the server's program, that one optimized for speed and the browser's for size, and links it
 				with the Rust host into <code>dist/server</code>, migrations and plugins' files inside, and only the
 				database engine the program names; <code>dist/static</code> holds the files it serves.
 				<code>--image</code> writes a container image of it, without a Dockerfile.
