@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { KEY, standIn } from "../../../packages/ai/example/test/stand-in.mjs";
-import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo } from "../../../packages/testing/index.mjs";
+import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo, within } from "../../../packages/testing/index.mjs";
 
 let db;
 let app;
@@ -752,7 +752,8 @@ eachEngine("in a browser", { parallel: true }, (engine) => {
 		assert.equal(await tab.page.eval("document.documentElement.lang"), "pl");
 		await tab.goto(`${app.url}/add`);
 		await (await tab.findByLabelText("Szukaj produktów")).fill("banany surowo");
-		await tab.findByRole("link", { name: /^Banany, na surowo/ });
+		// The search's own list, not the foods logged lately. The USDA's two sets have a banana each.
+		await tab.waitFor((dom) => within(dom.getByRole("list", { name: "Znalezione produkty" })).queryAllByRole("link", { name: /^Banany, na surowo/ }).length === 2);
 		await tab.goto(`${app.url}/goals`);
 		await tab.findByRole("heading", { level: 1, name: "Cele" });
 		await tab.page.eval("const back = document.querySelector('#language'); back.value = 'en'; back.dispatchEvent(new Event('change', { bubbles: true })); 0");
