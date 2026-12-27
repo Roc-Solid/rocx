@@ -861,7 +861,8 @@ object Confirm : PageHalf() {
 ```
 
 - **Hooks**: `start` (before the app's first page is asked for: a cookie set there goes with it),
-  `navigated` (after each navigation, the first page's too), `before` (one of the `events` it names
+  `navigated` (after each navigation, the first page's too, and when the app left with Back is opened
+  again while its process lives: the same page on another activity), `before` (one of the `events` it names
   on its way to its target, before the page's handlers, as a capturing listener on `window`: true
   stops it, `event.hold()` stops it until `Held.resume()` sends it on: the page's handlers and its
   default action, a held submit's fields not checked again), `after` (once the page's handlers had

@@ -12,7 +12,9 @@ import android.util.Log
  *
  * - [start]: the app starting, before its first page is asked for (a cookie set here goes with
  *   that first request);
- * - [navigated]: after each navigation, the first page's too (`page.path` is where the app is);
+ * - [navigated]: after each navigation, the first page's too (`page.path` is where the app is), and
+ *   once the app left with Back is opened again while its process lives: the page is where it was, but
+ *   on another activity (`page.activity`), with none of what the half put on the one before;
  * - [before]: one of [events] on its way to its target, before the page's handlers, as a script's
  *   capturing listener on `window` hears it: true stops it (`preventDefault()` and
  *   `stopImmediatePropagation()`); [PageEvent.hold] stops it until the half sends it on
@@ -103,9 +105,13 @@ object Pages {
     private val halves: List<PageHalf> get() = Halves.pages
     private var page: Page? = null
 
+    /** Whether the app's first page is in: the halves heard of it. */
+    private var shown = false
+
     /** A new build of the app (the dev client's): its halves started afresh, as for a new process. */
     fun restart(activity: Activity, origin: String, path: String) {
         page = null
+        shown = false
         Rocx.ask("page-events", "")
         start(activity, origin, path)
     }
@@ -121,11 +127,20 @@ object Pages {
         each("start") { it.start(page) }
     }
 
+    /** The app that runs already, its screen sent to another activity: nothing navigated, so the host says nothing of it. */
+    fun again() {
+        val page = page ?: return
+        if (shown) each("navigated") { it.navigated(page) }
+    }
+
     /** The host's question (`Rocx.page`): 0 on, 1 stopped, 2 held. */
     fun hook(hook: String, event: String, target: Long, value: String, submitter: Long, token: Long): Int {
         val page = page ?: return 0
         when (hook) {
-            "navigated" -> each("navigated") { it.navigated(page) }
+            "navigated" -> {
+                shown = true
+                each("navigated") { it.navigated(page) }
+            }
             "before", "after" -> {
                 val heard = PageEvent(event, Element(target, page.activity), value, if (submitter != 0L) Element(submitter, page.activity) else null, token)
                 for (half in halves) {

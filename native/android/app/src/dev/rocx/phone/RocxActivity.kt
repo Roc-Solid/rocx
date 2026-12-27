@@ -100,7 +100,8 @@ class RocxActivity : Activity() {
         val path = intent.getStringExtra("path") ?: "/"
         // The app's page halves (D-141) start before its first page is asked for.
         Pages.start(this, origin, path)
-        val said = if (Rocx.started()) Rocx.start(null, origin, path) else Updates.start(this, meta, origin, path)
+        val runs = Rocx.started()
+        val said = if (runs) Rocx.start(null, origin, path) else Updates.start(this, meta, origin, path)
         if (said.isNotEmpty()) {
             Log.e("rocx", "the app can't start: $said")
             val shown = android.widget.TextView(this)
@@ -109,6 +110,7 @@ class RocxActivity : Activity() {
             screen.addView(shown)
             return
         }
+        if (runs) Pages.again()
         // Opened by a browser tab sending the app back (the system ended the app while the tab was
         // open): its ticket, traded once the first page is in.
         returned(intent)
