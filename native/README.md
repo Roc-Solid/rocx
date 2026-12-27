@@ -1089,8 +1089,9 @@ four combinators, `:not()`, `:is()`, `:where()`, `:has()`, `:root`, `:empty`, `:
 view of their own when positioned, a block or shaped by their CSS), `::placeholder` (a field's hint
 colour) and `::marker`. `:active` matches while a finger presses (D-142); `:hover` and `:visited`
 match nothing; other pseudo-elements
-(`::view-transition-*`, `::selection`) drop their rule quietly. The cascade: specificity, order,
-`!important`, the `style` attribute; shorthands expanded after `var()`; inheritance (a unitless
+(`::view-transition-*`, `::selection`) drop their rule quietly. The cascade: the page's rules over the
+UA sheet's whatever they weigh (`:where()` too), specificity, order, `!important`, the `style`
+attribute; shorthands expanded after `var()`; inheritance (a unitless
 `line-height` inherited as a number, an `em` one as px). At-rules: `@media` (width, height,
 orientation, colour scheme, reduced motion, hover and pointer as a phone's), `@supports`, `@layer`
 (its rules in place), `@container` (against the nearest size container's width as last laid out, the

@@ -64,13 +64,13 @@ button, input, select, textarea { font-size: 13.333px; font-family: sans-serif; 
 button, select { display: inline-block; padding: 1px 6px; border: 2px outset #767676; border-radius: 3px; background-color: #efefef; text-align: center; }
 input, textarea { display: inline-block; padding: 1px 2px; border: 2px inset #767676; background-color: #fff; }
 input[type=checkbox], input[type=radio] { margin: 3px 3px 3px 4px; padding: 0; border: none; background: none; }
-input[type=hidden] { display: none; }
+input[type=hidden] { display: none !important; }
 textarea { white-space: pre-wrap; }
 img, svg, video, canvas, iframe, embed, object { display: inline; }
 fieldset { margin: 0 2px; padding: 0.35em 0.75em 0.625em; border: 2px groove #c0c0c0; }
 legend { padding: 0 2px; }
 summary { display: block; }
-details:not([open]) > :not(summary:first-of-type) { display: none; }
+details:not([open]) > :not(summary:first-of-type) { display: none !important; }
 option, optgroup, datalist { display: none; }
 dialog { position: absolute; left: 0; right: 0; margin: auto; border: solid; padding: 1em; background: white; color: black; }
 ";
@@ -269,6 +269,9 @@ pub struct Sheet {
     view_transitions: Vec<(String, String, Rc<Vec<Declaration>>, Within)>,
     /// The rules whose subject is styled while pressed (`:active` in its compound, D-142).
     active_rules: Vec<usize>,
+    /// How many of the rules, the first, are the UA stylesheet's: a page's rule goes over any of
+    /// them, however little its selector weighs (`:where()`).
+    ua: usize,
 }
 
 /// A keyframe of `@keyframes`: where it is (each of its selector's places, `from` 0, `to` 1) and
@@ -303,6 +306,7 @@ impl Sheet {
             keyframes: HashMap::default(),
             view_transitions: Vec::new(),
             active_rules: Vec::new(),
+            ua: 0,
         }
     }
 
@@ -315,6 +319,7 @@ impl Sheet {
             }
             let mut sheet = Sheet::blank();
             sheet.parse(UA, false);
+            sheet.ua = sheet.rules.len();
             sheet.parse(css, true);
             sheet.index();
             let sheet = Rc::new(sheet);
@@ -667,7 +672,9 @@ impl Sheet {
                 }
             }
         }
-        matched.sort_by_key(|rule| (rule.selector.specificity, rule.order));
+        // The cascade's origins first: the page's rules over the UA's, and the UA's `!important` over
+        // the page's.
+        matched.sort_by_key(|rule| (rule.order >= self.ua, rule.selector.specificity, rule.order));
         let mut ordered: Vec<(&str, &str)> = Vec::new();
         for rule in &matched {
             for declaration in rule.declarations.iter().filter(|d| !d.important) {
@@ -677,7 +684,8 @@ impl Sheet {
         for (name, value) in inline {
             ordered.push((name, value));
         }
-        for rule in &matched {
+        let pages = matched.partition_point(|rule| rule.order < self.ua);
+        for rule in matched[pages..].iter().chain(&matched[..pages]) {
             for declaration in rule.declarations.iter().filter(|d| d.important) {
                 ordered.push((&declaration.name, &declaration.value));
             }
@@ -2564,6 +2572,7 @@ impl Sheet {
             None => {
                 let mut sheet = Sheet::blank();
                 sheet.parse(UA, false);
+                sheet.ua = sheet.rules.len();
                 sheet.read_table(table)?;
                 sheet.parse(css, true);
                 sheet.index();
@@ -3039,6 +3048,34 @@ mod tests {
             color_of(&sheet, El(&doc, other)).as_deref(),
             Some("#000"),
             "another component's button isn't in the scope: the UA's colour"
+        );
+    }
+
+    #[test]
+    fn a_pages_rules_go_over_the_uas_whatever_they_weigh() {
+        // As a package writes its defaults: a class within `:where()`, which weighs nothing.
+        let css = ":where(.quiet) { color: #0a7; padding: 8px; } :where(.quiet) a { color: teal; } .open > p { display: block; }";
+        let sheet = Sheet::of(css, Media::default());
+        assert!(sheet.warnings().is_empty(), "{:?}", sheet.warnings());
+        let mut doc = Doc::new();
+        let body = doc.add(0, "body", &[]);
+        let button = doc.add(body, "button", &[("class", "quiet")]);
+        let box_ = doc.add(body, "div", &[("class", "quiet")]);
+        let link = doc.add(box_, "a", &[("href", "/")]);
+        let details = doc.add(body, "details", &[("class", "open")]);
+        doc.add(details, "summary", &[]);
+        let inside = doc.add(details, "p", &[]);
+        let root = Computed::root(Ctx::default());
+        let of = |n, name: &str| {
+            sheet.compute(El(&doc, n), &root, &[], None).get(name).map(str::to_string)
+        };
+        assert_eq!(of(button, "color").as_deref(), Some("#0a7"), "over the UA's `button`");
+        assert_eq!(of(button, "padding-left").as_deref(), Some("8px"));
+        assert_eq!(of(link, "color").as_deref(), Some("teal"), "over the UA's `a:link`");
+        assert_eq!(
+            of(inside, "display").as_deref(),
+            Some("none"),
+            "what a closed <details> holds stays closed, whatever the page says of it"
         );
     }
 
