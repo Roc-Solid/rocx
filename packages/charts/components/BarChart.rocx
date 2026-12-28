@@ -182,11 +182,11 @@ BarChart := [].{
 		}
 	}
 
-	## The axis's ticks.
+	## The axis's ticks: on whole numbers alone, while every value is one.
 	ticks : BarChart.Drawn -> List(Dec)
 	ticks = |drawn| {
 		(from, to) = drawn.domain
-		Ticks.between(from, to, tick_count)
+		Ticks.for_values(from, to, tick_count, drawn.bars.map(|bar| bar.value))
 	}
 
 	## Whether a tick is off the axis as drawn: one the axis is gliding toward, faded until it is on.

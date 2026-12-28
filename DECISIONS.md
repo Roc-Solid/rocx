@@ -19556,3 +19556,38 @@ attributes still refuse it.
 **Tested.** `Html.roc`'s expects: allowed in an image, refused in a link, a frame and a `<link>`. rocx-native's and
 rocx-engine's cargo tests: the picked file's `url`. examples/plate's browser tests, in both engines: a picked photo is drawn.
 By hand on Android's emulator: a photo from the camera is shown.
+
+## D-287 A stacked bar chart for counts of a day: its series' colours, no legend, labels that fit
+
+**Status.** Current (2026-12-28).
+
+**Context.** A page drew several totals a day with `<StackedAreaChart>`: views in the thousands, and comments, of which
+a few come a day. A line from day to day says there was something between one comment and none. `<StackedBarChart>`, which
+says a day by itself, had neither its series' colours from the data (D-130, D-136), nor a way to leave out the legend
+(D-175), and a month of days wrote thirty labels over each other. Two faults showed on the way:
+
+- **Curved bands crossed.** `smooth` drew a monotone curve through each edge by itself, and two such curves can cross
+  between points where the values don't: a band looked less than nothing.
+- **A ring that never went.** With nothing left in a `<DonutChart>`'s data, its slices shrank alike, so each kept its
+  share of the ring: the old ring stayed, at a frame's work a frame, for good.
+
+**Decision.**
+
+- `<StackedBarChart>` takes `colors`, in the series' order (`""` for the chart's own), and `legend`. Without the
+  legend, the column pointed at says its label and each series' value in a box beside it, as `<StackedAreaChart>` does.
+- Labels are thinned to every second, third or later column when the longest doesn't fit a slot, and the column
+  pointed at always says its own.
+- An axis of whole values has its lines on whole numbers alone (`Ticks.for_values`), on every chart with an axis of
+  values but the scatter chart's: half a comment is no place for a line.
+- `smooth` curves each band's own values, and an edge is the sum of the curves up to it (`Path.slopes`, `Path.through`:
+  slopes add up as heights do). A band is as high as its own curve everywhere. The top edge is no longer a monotone
+  curve through the wholes: where the parts trade places it may rise or dip a little between two points.
+- A donut with nothing left in its data is empty at once.
+
+**Alternatives.** A `series` of records with a `color`, as the other charts' data has it: the names alone are enough for
+most, and every use would have to change. Columns as a look of `<StackedAreaChart>`: two charts of one name.
+
+**Reversible.** Yes.
+
+**Tested.** `just check`; packages/charts' expects, and the components' in the site's; the stories hydrated in Chromium;
+the site's charts tests in both engines.

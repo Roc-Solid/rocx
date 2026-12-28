@@ -28,7 +28,7 @@ import it as it is (`import charts.Format`).
 | Component | Props |
 |---|---|
 | `<BarChart>` | `data! : () => List(BarChart.Bar)`, `label`, `format`, `padding` |
-| `<StackedBarChart>` | `data! : () => List(StackedBarChart.Column)`, `series`, `label`, `format`, `padding` |
+| `<StackedBarChart>` | `data! : () => List(StackedBarChart.Column)`, `series`, `label`, `format`, `padding`, `colors`, `legend` |
 | `<LineChart>` | `data! : () => List(LineChart.Point)`, `label`, `format`, `format_x`, `smooth` |
 | `<StackedAreaChart>` | `data! : () => StackedAreaChart.Data`, `label`, `format`, `format_x`, `smooth`, `resting`, `legend` |
 | `<MultiLineChart>` | `data! : () => MultiLineChart.Data`, `label`, `format`, `format_x`, `smooth`, `legend` |

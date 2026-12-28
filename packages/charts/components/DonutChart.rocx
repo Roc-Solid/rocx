@@ -12,7 +12,8 @@ import charts.Path
 ## small to make one). The middle says the total, or, while a slice or its line in the legend is
 ## pointed at or focused, that slice's share. When the data changes, the slices glide to their new
 ## sizes, a frame at a time: a new one grows from nothing, one whose label is gone shrinks to
-## nothing where it was, and once they are there, nothing runs.
+## nothing where it was, and once they are there, nothing runs. With nothing left in the data the
+## ring goes at once, as slices that all shrink alike would keep their shares of it.
 ##
 ## A slice is its label's, in the colour the data gives it (`color`: any CSS colour,
 ## `"#c0392b"` or `"var(--brand)"`), or, given none, in one of the chart's five (`--chart-1` to
@@ -181,16 +182,18 @@ DonutChart := [].{
 
 	## A frame's way from `drawn` toward `goal`: each slice's value toward its own, and at once to
 	## its colour. A new slice starts at nothing; one that has gone shrinks to nothing where it was,
-	## in the colour it had, and then is gone.
+	## in the colour it had, and then is gone. Toward nothing at all, they are gone at once: shrinking
+	## alike, each would keep its share of the ring, frame after frame.
 	glide : DonutChart.Drawn, List(DonutChart.Placed), F64 -> DonutChart.Drawn
 	glide = |drawn, goal, ms| {
 		keys = goal.map(|slice| slice.key)
+		total = goal.fold(0.0, |sum, slice| sum + slice.value)
 		# Within a thousandth of the whole is there: under a pixel round the ring.
-		close = goal.fold(0.0, |sum, slice| sum + slice.value) / 1000.0
+		close = total / 1000.0
 		var $slices = []
 		for key in Keys.merge(drawn.slices.map(|slice| slice.key), keys) {
 			was = value_of(drawn.slices, key)
-			next = Ease.toward(was, value_of(goal, key), ms, close)
+			next = if (total > 0.0) Ease.toward(was, value_of(goal, key), ms, close) else 0.0
 			if next != 0.0 or keys.contains(key) {
 				color = goal.find_first(|slice| slice.key == key).map_ok(|slice| slice.color) ?? color_of(drawn.slices, key)
 				$slices = $slices.append({ key, value: next, color })
@@ -374,6 +377,13 @@ expect {
 	drawn = { slices: [{ key: "Roc", value: 3.0, color: "#7d59dc" }, { key: "Zig", value: 1.0, color: "orange" }], slots: [] }
 	next = DonutChart.glide(drawn, [{ key: "Roc", value: 3.0, color: "purple" }], 16.0)
 	next.slices.map(|slice| slice.color) == ["purple", "orange"]
+}
+
+# Nothing left in the data, or nothing but zeros: no ring, and no more frames.
+expect {
+	drawn = { slices: [{ key: "Roc", value: 3.0, color: "" }, { key: "Zig", value: 1.0, color: "" }], slots: [] }
+	none = [{ key: "Roc", value: 0.0, color: "" }]
+	DonutChart.glide(drawn, [], 16.0).slices == [] and DonutChart.glide(drawn, none, 16.0).slices == none
 }
 
 # The legend's shares are Format.shares': whole percents that add up to 100, "<1%" for a sliver.

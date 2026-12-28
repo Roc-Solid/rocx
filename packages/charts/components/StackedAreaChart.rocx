@@ -22,7 +22,7 @@ import charts.Ticks
 ## `"var(--brand)"`), or, given none, the chart's for its place (`--chart-1` for the first, to
 ## `--chart-5`), as a stacked bar chart's series are. `label` names the chart for screen readers,
 ## `format` writes a value and `format_x` an `x` (each `Format.short` unless said), `smooth` curves
-## the edges (monotone, as `<LineChart>`'s), and `resting` is what the legend says while no point is
+## the edges (each band as `<LineChart>` curves its line, one on the other, so no two cross), and `resting` is what the legend says while no point is
 ## pointed at: the bands' values at the last point (`Last`, unless said: a running total's now), or
 ## all their points' added up (`Sum`: of a count each day, the whole period's). A value below zero
 ## counts as zero, and a missing one as zero too. `legend` (on unless said) can leave the legend out,
@@ -46,9 +46,13 @@ StackedAreaChart := [].{
 	## What is drawn: the points, the bands, and the axes' ends, on their way to the data's.
 	Drawn : { xs : List(Dec), layers : List(StackedAreaChart.Layer), across : (Dec, Dec), up : (Dec, Dec) }
 
-	## A band's edges where they are drawn, in the SVG's units: the top of the bands under it, and
-	## that with its own values on it.
-	Edges : { key : Str, lower : List((Dec, Dec)), upper : List((Dec, Dec)) }
+	## A line where it is drawn, in the SVG's units: its points, and with `smooth` how steep it is at
+	## each (none for straight segments).
+	Line : { points : List((Dec, Dec)), slopes : List(Dec) }
+
+	## A band's edges where they are drawn: the top of the bands under it, and that with its own
+	## values on it.
+	Edges : { key : Str, lower : StackedAreaChart.Line, upper : StackedAreaChart.Line }
 
 	## What a band says in the legend.
 	Said : { key : Str, value : Str, share : Str }
@@ -62,11 +66,11 @@ StackedAreaChart := [].{
 		(pick!, set_pick!) = create_signal!(Pick.none)
 		x! = create_memo!(|| Scale.linear(drawn!().across, (left, right)))
 		y! = create_memo!(|| Scale.linear(drawn!().up, (bottom, top)))
-		edges! = create_memo!(|| StackedAreaChart.edges(drawn!()))
+		edges! = create_memo!(|| StackedAreaChart.edges(drawn!(), smooth))
 		keys! = create_memo!(|| goal!().layers.map(|layer| layer.key))
 		layer_of! = |key| goal!().layers.find_first(|layer| layer.key == key) ?? { key, label: key, values: [], color: "" }
 		slot_of! = |key| ((goal!().layers.find_first_index(|layer| layer.key == key) ?? 0) % colors).to_str()
-		edges_of! = |key| edges!().find_first(|edge| edge.key == key) ?? { key, lower: [], upper: [] }
+		edges_of! = |key| edges!().find_first(|edge| edge.key == key) ?? { key, lower: no_line, upper: no_line }
 		# The strip of the plot nearer each point than the others, which the pointer finds it by:
 		# where the data puts the points, so bands gliding to new values don't move them.
 		strips! = create_memo!(|| StackedAreaChart.strips(goal!()))
@@ -109,7 +113,7 @@ StackedAreaChart := [].{
 		spot_y! = |key| {
 			match spot!() {
 				Ok((i, _)) =>
-					match edges_of!(key).upper.get(i) {
+					match edges_of!(key).upper.points.get(i) {
 						Ok((_, py)) => py
 						Err(_) => bottom
 					}
@@ -147,7 +151,7 @@ StackedAreaChart := [].{
 			<div class="plot">
 				<svg viewBox="0 0 640 320" role="img" aria-label={label}>
 					<g class="ticks" class:spotting={spotted!()} aria-hidden="true">
-						{...StackedAreaChart.ticks(goal!().up).map(|tick|
+						{...StackedAreaChart.up_ticks(goal!()).map(|tick|
 							<g key={Format.num(tick, 9)} class:out={StackedAreaChart.outside(drawn!().up, tick)}>
 								<line x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(tick))} y2={Format.coord(y!().at(tick))} />
 								<text class="up" x={Format.coord(left - 8.0)} y={Format.coord(y!().at(tick))} dy="0.32em">{format(tick)}</text>
@@ -161,10 +165,10 @@ StackedAreaChart := [].{
 					</g>
 					{# Each band, then each band's top edge over all of them, so no band's fill tints an edge. }
 					{...keys!().map(|key|
-						<path key={key} class="band" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.outline(edges_of!(key), smooth)} />
+						<path key={key} class="band" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.outline(edges_of!(key))} />
 					)}
 					{...keys!().map(|key|
-						<path key={key} class="edge" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.curve(edges_of!(key).upper, smooth)} />
+						<path key={key} class="edge" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.curve(edges_of!(key).upper)} />
 					)}
 					<g class="spot" class:shown={spotted!()} aria-hidden="true">
 						<line x1={Format.coord(spot_x!())} x2={Format.coord(spot_x!())} y1={Format.coord(top)} y2={Format.coord(bottom)} />
@@ -224,34 +228,40 @@ StackedAreaChart := [].{
 	}
 
 	## Each band's edges as `drawn` puts them: the first's lower edge on the axis, each next one's
-	## on the one under it.
-	edges : StackedAreaChart.Drawn -> List(StackedAreaChart.Edges)
-	edges = |drawn| {
+	## on the one under it. With `smooth` each band's own values are a monotone curve, and an edge is
+	## the sum of the curves up to it (their slopes added up, `Path.through`), so a band is as high as
+	## its own curve everywhere, never less than nothing. A monotone curve through each edge by itself
+	## can cross the one below it between two points.
+	edges : StackedAreaChart.Drawn, Bool -> List(StackedAreaChart.Edges)
+	edges = |drawn, smooth| {
 		across = Scale.linear(drawn.across, (left, right))
 		up = Scale.linear(drawn.up, (bottom, top))
-		places = |sums| List.map2(drawn.xs, sums, |x, y| (across.at(x), up.at(y)))
-		(_, stacked) = drawn.layers.fold(
-			(drawn.xs.map(|_| 0.0), []),
-			|(under, done), layer| {
+		places = |values| List.map2(drawn.xs, values, |x, y| (across.at(x), up.at(y)))
+		ground = drawn.xs.map(|_| 0.0)
+		(_, _, stacked) = drawn.layers.fold(
+			(ground, { points: places(ground), slopes: if (smooth) Path.slopes(places(ground)) else [] }, []),
+			|(under, lower, done), layer| {
 				over = List.map2(under, layer.values, |below, own| below + own)
-				(over, done.append({ key: layer.key, lower: places(under), upper: places(over) }))
+				own_slopes = if (smooth) Path.slopes(places(layer.values)) else []
+				upper = { points: places(over), slopes: List.map2(lower.slopes, own_slopes, |below, own| below + own) }
+				(over, upper, done.append({ key: layer.key, lower, upper }))
 			},
 		)
 		stacked
 	}
 
-	## A line through `points`: straight segments, or with `smooth` monotone curves.
-	curve : List((Dec, Dec)), Bool -> Str
-	curve = |points, smooth| if (smooth) Path.smooth(points) else Path.line(points)
+	## A line's path: straight segments, or curves where it has slopes.
+	curve : StackedAreaChart.Line -> Str
+	curve = |{ points, slopes }| Path.through(points, slopes)
 
-	## A band's outline: along its top edge, left to right, then back along its lower edge (a
-	## monotone curve is the same curve either way). Nothing to draw is `""`.
-	outline : StackedAreaChart.Edges, Bool -> Str
-	outline = |sides, smooth|
-		if sides.upper.is_empty() or sides.lower.is_empty() {
+	## A band's outline: along its top edge, left to right, then back along its lower edge (the same
+	## curve either way). Nothing to draw is `""`.
+	outline : StackedAreaChart.Edges -> Str
+	outline = |{ lower, upper, .. }|
+		if upper.points.is_empty() or lower.points.is_empty() {
 			""
 		} else {
-			"${StackedAreaChart.curve(sides.upper, smooth)}L${StackedAreaChart.curve(sides.lower.rev(), smooth).drop_prefix("M")}Z"
+			"${StackedAreaChart.curve(upper)}L${StackedAreaChart.curve({ points: lower.points.rev(), slopes: lower.slopes.rev() }).drop_prefix("M")}Z"
 		}
 
 	## What each band says in the legend: its value at the point pointed at (`hover`), or while none
@@ -319,9 +329,16 @@ StackedAreaChart := [].{
 	flips : Dec -> Bool
 	flips = |x| x > (left + right) / 2.0
 
-	## An axis's ticks.
+	## The ticks along the bottom.
 	ticks : (Dec, Dec) -> List(Dec)
 	ticks = |(from, to)| Ticks.between(from, to, tick_count)
+
+	## The ticks up the side: on whole numbers alone, while every value is one.
+	up_ticks : StackedAreaChart.Drawn -> List(Dec)
+	up_ticks = |goal| {
+		(from, to) = goal.up
+		Ticks.for_values(from, to, tick_count, goal.layers.join_map(|layer| layer.values))
+	}
 
 	## Whether a tick is off its axis as drawn: one the axis is gliding toward, faded until it is on.
 	outside : (Dec, Dec), Dec -> Bool
@@ -581,6 +598,10 @@ story_data = {
 	],
 }
 
+## A line with nothing in it.
+no_line : StackedAreaChart.Line
+no_line = { points: [], slopes: [] }
+
 ## The whole SVG's width, in its units.
 width : Dec
 width = 640.0
@@ -599,9 +620,9 @@ share = |x| "${Format.num(x * 100.0 / (right - left), 3)}%"
 # Two bands over three points: the second sits on the first, and the top edge is the whole.
 expect {
 	drawn = StackedAreaChart.place({ xs: [0.0, 1.0, 2.0], bands: [{ label: "Wind", values: [0.0, 10.0, 20.0] }, { label: "Solar", values: [0.0, 30.0, 60.0] }] })
-	stacked = StackedAreaChart.edges(drawn)
-	tops = stacked.map(|edge| edge.upper.map(|(_, y)| y))
-	drawn.up == (0.0, 80.0) and (stacked.get(1) ?? { key: "", lower: [], upper: [] }).lower == (stacked.get(0) ?? { key: "", lower: [], upper: [] }).upper and tops.get(1) == Ok([bottom, bottom - 132.0, bottom - 264.0])
+	stacked = StackedAreaChart.edges(drawn, Bool.True)
+	tops = stacked.map(|edge| edge.upper.points.map(|(_, y)| y))
+	drawn.up == (0.0, 80.0) and (stacked.get(1) ?? { key: "", lower: no_line, upper: no_line }).lower == (stacked.get(0) ?? { key: "", lower: no_line, upper: no_line }).upper and tops.get(1) == Ok([bottom, bottom - 132.0, bottom - 264.0])
 }
 
 # A value below zero counts as zero, a missing one too; the axis of nothing is zero to one.
@@ -617,7 +638,16 @@ expect {
 }
 
 # A band's outline goes along its top, back along its bottom, and closes.
-expect StackedAreaChart.outline({ key: "a", lower: [(0.0, 10.0), (5.0, 10.0)], upper: [(0.0, 4.0), (5.0, 2.0)] }, Bool.False) == "M0,4L5,2L5,10L0,10Z"
+expect StackedAreaChart.outline({ key: "a", lower: { points: [(0.0, 10.0), (5.0, 10.0)], slopes: [] }, upper: { points: [(0.0, 4.0), (5.0, 2.0)], slopes: [] } }) == "M0,4L5,2L5,10L0,10Z"
+
+# Curved, an edge is as steep as the bands up to it are together: over a peak of the first, where that
+# is flat, the second goes on rising (up the screen is less than nothing).
+expect {
+	drawn = StackedAreaChart.place({ xs: [0.0, 1.0, 2.0, 3.0], bands: [{ label: "Wind", values: [0.0, 1.0, 0.0, 0.0] }, { label: "Solar", values: [1.0, 2.0, 3.0, 4.0] }] })
+	at_peak = |edge| edge.upper.slopes.get(1) ?? 9.0
+	StackedAreaChart.edges(drawn, Bool.True).map(|edge| at_peak(edge) < 0.0) == [Bool.False, Bool.True]
+		and StackedAreaChart.edges(drawn, Bool.False).all(|edge| edge.upper.slopes.is_empty())
+}
 
 # Each band says its value and its share, at the last point or the one pointed at.
 expect {

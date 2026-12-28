@@ -47,6 +47,14 @@ Ticks := [].{
 		}
 	}
 
+	## The ticks for these `values`: `between`'s, on whole numbers alone while every value is one, as
+	## there is no half a visit: from 0 to 3 they are 0, 1, 2 and 3, not every half.
+	for_values : Dec, Dec, U64, List(Dec) -> List(Dec)
+	for_values = |from, to, count, values| {
+		ticks = Ticks.between(from, to, count)
+		if (values.all(whole)) ticks.keep_if(whole) else ticks
+	}
+
 	## `from` and `to` widened to ticks, so an axis starts and ends on one: `Ticks.nice(3.0,
 	## 97.0, 5)` is `(0, 100)`.
 	nice : Dec, Dec, U64 -> (Dec, Dec)
@@ -78,6 +86,10 @@ Ticks := [].{
 	}
 }
 
+## Whether a number is a whole one.
+whole : Dec -> Bool
+whole = |value| Dec.round(value) == value
+
 ## The power of ten at or under `raw`: 18.8 → 10, 0.25 → 0.1. A `Dec` goes no finer than 10⁻¹⁸.
 power_of_ten : Dec -> Dec
 power_of_ten = |raw| {
@@ -108,6 +120,10 @@ expect Ticks.between(4.0, 4.0, 5) == [4.0]
 expect Ticks.between(20777.0, 20783.0, 5) == [20777.0, 20778.0, 20779.0, 20780.0, 20781.0, 20782.0, 20783.0]
 expect Ticks.between(-23.5, 0.0, 5) == [-20.0, -15.0, -10.0, -5.0, 0.0]
 expect Ticks.between(0.0, 23.0, 5) == [0.0, 5.0, 10.0, 15.0, 20.0]
+# Of counts, whole numbers alone; of amounts, what fits; of nothing, whole ones too.
+expect Ticks.for_values(0.0, 3.0, 5, [1.0, 3.0]) == [0.0, 1.0, 2.0, 3.0]
+expect Ticks.for_values(0.0, 3.0, 5, [1.0, 2.5]) == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+expect Ticks.for_values(0.0, 1.0, 5, []) == [0.0, 1.0]
 expect Ticks.nice(3.0, 97.0, 5) == (0.0, 100.0)
 expect Ticks.nice(0.0, 113.0, 5) == (0.0, 120.0)
 expect Ticks.nice(97.0, 3.0, 5) == (100.0, 0.0)

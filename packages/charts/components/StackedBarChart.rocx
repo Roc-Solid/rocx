@@ -11,16 +11,21 @@ import charts.Ticks
 
 ## A column for each of `data!`'s entries, its values stacked from the axis up, one for each of
 ## `series` (the first at the bottom), each series in its own colour, named in a legend over the
-## chart. The axis goes from zero to the tallest column, widened to round numbers. When the data
+## chart. The axis goes from zero to the tallest column, widened to round numbers, and counts have its
+## lines on whole numbers alone. When the data
 ## changes, each part of each column glides to its new size, a frame at a time: a column is its
 ## label's, so a new one grows from the axis as the others make room, and one whose label is gone
 ## shrinks into the axis as it fades. Once they are there, nothing runs. Pointing at a column, or
-## reaching it with Tab, shows its total.
+## reaching it with Tab, shows its total. With more columns than their labels have room for (a month
+## of days), every second, third or later one has its label, and the one pointed at always.
 ##
 ## `label` names the chart for screen readers, `format` writes a value (`Format.short` unless
-## said), and `padding` is the share of each column's slot left empty (0.3 unless said). Five
-## colours (`--chart-1` to `--chart-5`): a sixth series shares one. A value below zero counts as
-## zero.
+## said), and `padding` is the share of each column's slot left empty (0.3 unless said). `colors`
+## are the series' colours, in their order (any CSS colour, `"#c0392b"` or `"var(--brand)"`); one
+## given none, or `""`, has the chart's for its place (`--chart-1` to `--chart-5`: a sixth series
+## shares one). `legend` (on unless said) can leave the legend out, for a page that names the series
+## elsewhere: then a box beside the column pointed at says its label and each series' value. A value
+## below zero counts as zero.
 StackedBarChart := [].{
 
 	## A column: its label, and a value for each series, the first at the bottom.
@@ -35,7 +40,7 @@ StackedBarChart := [].{
 	## What is drawn: the columns, how many slots there are, and the axis's ends.
 	Drawn : { columns : List(StackedBarChart.Placed), count : Dec, domain : (Dec, Dec) }
 
-	Props := { data! : () => List(StackedBarChart.Column), series : List(Str), label : Str, format : (Dec -> Str) ?? Format.short, padding : Dec ?? 0.3 }
+	Props := { data! : () => List(StackedBarChart.Column), series : List(Str), label : Str, format : (Dec -> Str) ?? Format.short, padding : Dec ?? 0.3, colors : List(Str) ?? [], legend : Bool ?? Bool.True }
 
 	view! : Props => Html
 	view! = |props| {
@@ -60,6 +65,22 @@ StackedBarChart := [].{
 		own! = |key, part| placed!(key).values.get(part) ?? 0.0
 		part_top! = |key, part| y!().at(under!(key, part) + own!(key, part))
 		part_height! = |key, part| y!().at(under!(key, part)) - part_top!(key, part)
+		row_of! = |key| rows!().find_first(|row| row.key == key).map_ok(|row| row.column) ?? { label: "", values: [] }
+		every! = create_memo!(|| StackedBarChart.every(rows!()))
+		labelled! = create_memo!(|| StackedBarChart.nth(rows!().map(|row| row.key), every!()))
+		# The middle of the column pointed at, while one is.
+		spotted! = || {
+			match hover!() {
+				Ok(key) => rows!().any(|row| row.key == key)
+				Err(_) => Bool.False
+			}
+		}
+		spot! = || {
+			match hover!() {
+				Ok(key) => { column: row_of!(key), at: x!().center(placed!(key).slot) }
+				Err(_) => { column: { label: "", values: [] }, at: left }
+			}
+		}
 		total! = |key| placed!(key).values.fold(0.0, |sum, value| sum + value)
 		said! = |row| {
 			parted = List.map2(props.series, row.column.values, |name, value| "${name} ${format(value)}")
@@ -74,12 +95,13 @@ StackedBarChart := [].{
 			},
 		)
 		<figure class="stacked-chart">
-			<ul class="legend" aria-hidden="true">
+			<ul class="legend" class:off={!props.legend} aria-hidden="true">
 				{...props.series.map_with_index(|name, i|
-					<li key={i} data-slot={(i % colors).to_str()}><span class="swatch"></span>{name}</li>
+					<li key={i} data-slot={slot_of(i)} style:--part={color_of(props.colors, i)}><span class="swatch"></span>{name}</li>
 				)}
 			</ul>
-			<svg viewBox="0 0 640 320" role="group" aria-label={props.label}>
+			<div class="plot">
+			<svg viewBox="0 0 640 320" role="group" aria-label={props.label} class:sparse={every!() > 1} class:spotting={spotted!()}>
 				<g class="ticks" aria-hidden="true">
 					{...StackedBarChart.ticks(goal!()).map(|tick|
 						<g key={Format.num(tick, 9)} class:out={StackedBarChart.outside(drawn!().domain, tick)}>
@@ -93,7 +115,8 @@ StackedBarChart := [].{
 					<rect key={"${piece.key}|${piece.part.to_str()}"}
 						class="part"
 						class:active={hover!() == Ok(piece.key)}
-						data-slot={(piece.part % colors).to_str()}
+						data-slot={slot_of(piece.part)}
+						style:--part={color_of(props.colors, piece.part)}
 						x={Format.coord(x!().at(placed!(piece.key).slot))}
 						y={Format.coord(part_top!(piece.key, piece.part))}
 						width={Format.coord(x!().width())}
@@ -106,6 +129,7 @@ StackedBarChart := [].{
 					<g key={row.key}
 						class="column"
 						class:active={hover!() == Ok(row.key)}
+						class:unlabelled={!labelled!().contains(row.key)}
 						role="img"
 						tabindex="0"
 						aria-label={said!(row)}
@@ -132,6 +156,22 @@ StackedBarChart := [].{
 					on:pointerleave={|| set_pick!(Pick.leave(pick!()))}
 				/>
 			</svg>
+				{# Without the legend, what the column pointed at has of each series, beside it (`spotted!()` first: a condition opening with a fixed value is taken as fixed, see D-175). }
+				{if spotted!() and !props.legend {
+					<div class="tip" class:flip={StackedBarChart.flips(spot!().at)} style:left={StackedBarChart.tip_left(spot!().at)} aria-hidden="true">
+						<div class="when">{spot!().column.label}</div>
+						<ul>
+							{...props.series.map_with_index(|name, i|
+								<li key={i} data-slot={slot_of(i)} style:--part={color_of(props.colors, i)}>
+									<span class="swatch"></span>
+									<span class="name">{name}</span>
+									<strong class="amount">{format(spot!().column.values.get(i) ?? 0.0)}</strong>
+								</li>
+							)}
+						</ul>
+					</div>
+				}}
+			</div>
 		</figure>
 	}
 
@@ -159,6 +199,29 @@ StackedBarChart := [].{
 			domain,
 		}
 	}
+
+	## Every how many columns one has its label: each while the longest label fits a slot, else as few
+	## apart as leave room for it, so no label runs into the next.
+	every : List(StackedBarChart.Row) -> U64
+	every = |rows| {
+		longest = rows.fold(0, |most, row| U64.max(most, row.column.label.count_utf8_bytes()))
+		slot = Band.band(rows.len().to_dec(), (left, right), 0.0).slot()
+		needed = longest.to_dec() * letter + 12.0
+		if (slot <= 0.0 or needed <= slot) 1 else Dec.ceiling(needed / slot).to_u64_wrap()
+	}
+
+	## The first of `keys`, and each `step`th after it.
+	nth : List(Str), U64 -> List(Str)
+	nth = |keys, step| keys.map_with_index(|key, i| { key, on: i % step == 0 }).keep_if(|one| one.on).map(|one| one.key)
+
+	## Where a column's middle (in the SVG's units) is across the whole chart, as a share of its width:
+	## where the box without a legend stands.
+	tip_left : Dec -> Str
+	tip_left = |x| "${Format.num(x * 100.0 / width, 3)}%"
+
+	## Whether the box goes on the column's left: past the plot's middle, so it stays in the chart.
+	flips : Dec -> Bool
+	flips = |x| x > (left + right) / 2.0
 
 	## Where the column with `key` is drawn now: as drawn, or, not drawn yet, nothing in its slot.
 	placed : StackedBarChart.Drawn, StackedBarChart.Drawn, Str, U64 -> StackedBarChart.Placed
@@ -196,16 +259,26 @@ StackedBarChart := [].{
 		}
 	}
 
-	## The axis's ticks.
+	## The axis's ticks: on whole numbers alone, while every value is one.
 	ticks : StackedBarChart.Drawn -> List(Dec)
 	ticks = |drawn| {
 		(from, to) = drawn.domain
-		Ticks.between(from, to, tick_count)
+		Ticks.for_values(from, to, tick_count, drawn.columns.join_map(|column| column.values))
 	}
 
 	## Whether a tick is off the axis as drawn: one the axis is gliding toward, faded until it is on.
 	outside : (Dec, Dec), Dec -> Bool
 	outside = |(from, to), tick| tick < Dec.min(from, to) or tick > Dec.max(from, to)
+
+	<story name="With its legend">
+		<StackedBarChart data!={|| story_month.take_first(6)} series={story_series} label="Orders each day, by shop" />
+	</story>
+
+	# Point at a column: what it has of each series shows in a box beside it. A month of days has a label
+	# under every third.
+	<story name="A month, without a legend">
+		<StackedBarChart data!={|| story_month} series={story_series} colors={["#7d59dc", "", "orange"]} label="Orders each day, by shop" legend={Bool.False} />
+	</story>
 
 	<style>
 		.stacked-chart {
@@ -304,8 +377,21 @@ StackedBarChart := [].{
 			fill: currentColor;
 		}
 
-		.label {
+		.column .label {
 			fill: var(--chart-muted, color-mix(in srgb, currentColor 60%, transparent));
+		}
+
+		/* Labels thinned out: the ones between show nothing, but for the column pointed at, whose own
+		   takes its neighbours' place. */
+		.unlabelled .label,
+		.sparse.spotting .column:not(.active) .label {
+			opacity: 0;
+		}
+
+		.sparse .column.active .label {
+			fill: currentColor;
+			font-weight: 600;
+			opacity: 1;
 		}
 
 		.total {
@@ -327,6 +413,65 @@ StackedBarChart := [].{
 			padding: 0;
 			list-style: none;
 			font-size: 0.875em;
+		}
+
+		/* Left out (`legend={Bool.False}`): the page names the series itself. */
+		.legend.off {
+			display: none;
+		}
+
+		.plot {
+			position: relative;
+		}
+
+		/* Beside the column, on its right, or past the middle on its left, over the plot's top and never
+		   in the pointer's way. */
+		.tip {
+			position: absolute;
+			top: 5%;
+			z-index: 1;
+			padding: 0.5rem 0.65rem;
+			border-radius: 8px;
+			background: var(--chart-surface, white);
+			box-shadow: 0 0 0 1px var(--chart-grid, color-mix(in srgb, currentColor 12%, transparent)), 0 6px 18px color-mix(in srgb, currentColor 14%, transparent);
+			font-size: 0.8125em;
+			white-space: nowrap;
+			transform: translateX(16px);
+			pointer-events: none;
+		}
+
+		.tip.flip {
+			transform: translateX(calc(-100% - 16px));
+		}
+
+		.tip .when {
+			margin-bottom: 0.35rem;
+			font-weight: 600;
+		}
+
+		.tip ul {
+			display: grid;
+			grid-template-columns: auto auto auto;
+			gap: 0.2rem 0.5rem;
+			margin: 0;
+			padding: 0;
+			list-style: none;
+		}
+
+		.tip li {
+			display: grid;
+			grid-column: 1 / -1;
+			grid-template-columns: subgrid;
+			align-items: center;
+		}
+
+		.tip .name {
+			color: var(--chart-muted, color-mix(in srgb, currentColor 60%, transparent));
+		}
+
+		.tip .amount {
+			font-variant-numeric: tabular-nums;
+			text-align: right;
 		}
 
 		.legend li {
@@ -358,9 +503,42 @@ top = 16.0
 bottom : Dec
 bottom = 288.0
 
+## The whole SVG's width, in its units.
+width : Dec
+width = 640.0
+
+## About how wide a letter of a label is, in the SVG's units, at its 12.
+letter : Dec
+letter = 7.0
+
 tick_count : U64
 tick_count = 5
 
 ## How many colours the series have (`--chart-1` to `--chart-5`).
 colors : U64
 colors = 5
+
+## Which of the chart's own colours a series' place has.
+slot_of : U64 -> Str
+slot_of = |place| (place % colors).to_str()
+
+## The colour a series was given, `""` for the chart's own.
+color_of : List(Str), U64 -> Str
+color_of = |given, place| given.get(place) ?? ""
+
+## The stories' data: a month of days, three shops' orders.
+story_month : List(StackedBarChart.Column)
+story_month = List.repeat(0, 30).map_with_index(|_, i| { label: "${(i + 1).to_str()} Nov", values: [(i * 5 % 4).to_dec(), (i * 7 % 3).to_dec(), (if (i % 6 == 2) 1 else 0).to_dec()] })
+
+story_series : List(Str)
+story_series = ["Harbour", "Station", "Market"]
+
+# Labels: each column's while they fit, then as few apart as leave room for the longest.
+expect StackedBarChart.every(StackedBarChart.keyed(story_month.take_first(6), 3)) == 1
+expect StackedBarChart.every(StackedBarChart.keyed(story_month, 3)) == 3
+expect StackedBarChart.every([]) == 1
+expect StackedBarChart.nth(["a", "b", "c", "d", "e"], 2) == ["a", "c", "e"]
+
+# Orders are whole: no line at half an order.
+expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [1.0, 1.0] }], 2))) == [0.0, 1.0, 2.0]
+expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [0.5, 1.5] }], 2))) == [0.0, 0.5, 1.0, 1.5, 2.0]

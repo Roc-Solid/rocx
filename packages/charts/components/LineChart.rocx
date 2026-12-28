@@ -99,7 +99,7 @@ LineChart := [].{
 		<figure class="line-chart">
 			<svg viewBox="0 0 640 320" role="img" aria-label={label}>
 				<g class="ticks" class:spotting={spotted!()} aria-hidden="true">
-					{...LineChart.ticks(goal!().up).map(|tick|
+					{...LineChart.up_ticks(goal!()).map(|tick|
 						<g key={Format.num(tick, 9)} class:out={LineChart.outside(drawn!().up, tick)}>
 							<line x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(tick))} y2={Format.coord(y!().at(tick))} />
 							<text class="up" x={Format.coord(left - 8.0)} y={Format.coord(y!().at(tick))} dy="0.32em">{format(tick)}</text>
@@ -189,9 +189,16 @@ LineChart := [].{
 		}
 	}
 
-	## An axis's ticks.
+	## The ticks along the bottom.
 	ticks : (Dec, Dec) -> List(Dec)
 	ticks = |(from, to)| Ticks.between(from, to, tick_count)
+
+	## The ticks up the side: on whole numbers alone, while every value is one.
+	up_ticks : LineChart.Drawn -> List(Dec)
+	up_ticks = |goal| {
+		(from, to) = goal.up
+		Ticks.for_values(from, to, tick_count, goal.points.map(|point| point.y))
+	}
 
 	## Whether a tick is off its axis as drawn: one the axis is gliding toward, faded until it is on.
 	outside : (Dec, Dec), Dec -> Bool

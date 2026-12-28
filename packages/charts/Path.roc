@@ -12,22 +12,27 @@ Path := [].{
 	## stays between their heights (a rising run doesn't dip first, as a Catmull-Rom curve's can),
 	## the way D3's `curveMonotoneX` draws it.
 	smooth : List((Dec, Dec)) -> Str
-	smooth = |points| {
+	smooth = |points| Path.through(points, Path.slopes(points))
+
+	## How steep `smooth`'s curve is at each of `points`; no slopes for fewer than three, which a
+	## straight line goes through.
+	slopes : List((Dec, Dec)) -> List(Dec)
+	slopes = |points| {
 		count = points.len()
 		if count < 3 {
-			Path.line(points)
+			[]
 		} else {
 			pairs = List.map2(points, points.drop_first(1), |a, b| (a, b))
 			# The slope of each segment, and of the curve at each point.
-			slopes = pairs.map(|((x0, y0), (x1, y1))| if (x1 == x0) 0.0 else (y1 - y0) / (x1 - x0))
+			segments = pairs.map(|((x0, y0), (x1, y1))| if (x1 == x0) 0.0 else (y1 - y0) / (x1 - x0))
 			widths = pairs.map(|((x0, _), (x1, _))| x1 - x0)
-			inside = |i| tangent(slopes.get(i - 1) ?? 0.0, slopes.get(i) ?? 0.0, widths.get(i - 1) ?? 0.0, widths.get(i) ?? 0.0)
+			inside = |i| tangent(segments.get(i - 1) ?? 0.0, segments.get(i) ?? 0.0, widths.get(i - 1) ?? 0.0, widths.get(i) ?? 0.0)
 			last = count - 1
 			at_end = |segment, next| {
 				((x0, y0), (x1, y1)) = pairs.get(segment) ?? ((0.0, 0.0), (0.0, 0.0))
 				if (x1 == x0) next else (3.0 * (y1 - y0) / (x1 - x0) - next) / 2.0
 			}
-			tangents = points.map_with_index(
+			points.map_with_index(
 				|_, i|
 					if i == 0 {
 						at_end(0, inside(1))
@@ -37,18 +42,29 @@ Path := [].{
 						inside(i)
 					},
 			)
-			curves = pairs.map_with_index(
+		}
+	}
+
+	## Curves through `points`, as steep at each as `steep` says; straight segments with no slopes.
+	## Slopes add up as heights do: through the sums of two lines' points, with the sums of their
+	## slopes, goes the sum of their curves. So the edges of bands stacked on each other keep apart
+	## what the bands hold, where `smooth` through each edge by itself lets two cross.
+	through : List((Dec, Dec)), List(Dec) -> Str
+	through = |points, steep|
+		if steep.len() != points.len() or points.len() < 2 {
+			Path.line(points)
+		} else {
+			curves = List.map2(points, points.drop_first(1), |a, b| (a, b)).map_with_index(
 				|((x0, y0), (x1, y1)), i| {
 					third = (x1 - x0) / 3.0
-					m0 = tangents.get(i) ?? 0.0
-					m1 = tangents.get(i + 1) ?? 0.0
+					m0 = steep.get(i) ?? 0.0
+					m1 = steep.get(i + 1) ?? 0.0
 					"C${xy((x0 + third, y0 + m0 * third))} ${xy((x1 - third, y1 - m1 * third))} ${xy((x1, y1))}"
 				},
 			)
 			start = points.first() ?? (0.0, 0.0)
 			"M${xy(start)}${Str.join_with(curves, "")}"
 		}
-	}
 
 	## The region between straight segments through `points` and the line `y = base` (an axis),
 	## for an area chart.
@@ -122,6 +138,15 @@ expect Path.smooth([(0.0, 0.0), (1.0, 1.0)]) == "M0,0L1,1"
 expect Path.smooth([(0.0, 0.0), (1.0, 1.0), (4.0, 4.0)]) == "M0,0C0.33,0.33 0.67,0.67 1,1C2,2 3,3 4,4"
 # A rise over a long gap, then a short one: no dip below the first point, nor past the last.
 expect Path.smooth([(0.0, 10.0), (6.0, 4.0), (7.0, 0.0)]) == "M0,10C2,9 4,8 6,4C6.33,3.33 6.67,1.67 7,0"
+# Two lines' slopes added up: a line of its own through the sums, whose slopes `smooth` would have
+# made flat at the peak the other line is past.
+expect {
+	rise = [(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]
+	peak = [(0.0, 0.0), (1.0, 2.0), (2.0, 0.0)]
+	steep = List.map2(Path.slopes(rise), Path.slopes(peak), |a, b| a + b)
+	steep == [4.0, 1.0, -2.0] and Path.through([(0.0, 0.0), (1.0, 3.0), (2.0, 2.0)], steep) == "M0,0C0.33,1.33 0.67,2.67 1,3C1.33,3.33 1.67,2.67 2,2"
+}
+expect Path.through([(0.0, 0.0), (1.0, 1.0)], []) == "M0,0L1,1" and Path.slopes([(0.0, 0.0), (1.0, 1.0)]) == []
 expect Path.arc({ x: 0.0, y: 0.0, inner: 0.0, outer: 10.0, from: 0.0, to: 0.25 }) == "M0,-10A10,10 0 0 1 10,0L0,0Z"
 expect Path.arc({ x: 50.0, y: 50.0, inner: 20.0, outer: 40.0, from: 0.25, to: 1.0 }) == "M90,50A40,40 0 1 1 50,10L50,30A20,20 0 1 0 70,50Z"
 expect Path.arc({ x: 0.0, y: 0.0, inner: 0.0, outer: 10.0, from: 0.5, to: 0.5 }) == ""
