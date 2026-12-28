@@ -106,7 +106,4 @@ give it one.
 
 Expected: no errors for `b/Main.roc` either, as with `--no-cache`, or when it is checked first (then `a/Main.roc` is the one refused).
 
-Compiler version:
-Roc compiler version nightly-2026-11-20-3b29392
-
-Still the same on nightly-2026-12-04-d94aa74.
+Compiler version: nightly-2026-11-20-3b29392, and still the same on nightly-2026-12-04-d94aa74.
