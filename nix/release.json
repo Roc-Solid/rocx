@@ -1,17 +1,17 @@
 {
-  "version": "2026.12.27",
+  "version": "2026.12.28",
   "systems": {
     "aarch64-darwin": {
-      "url": "https://github.com/Roc-Solid/rocx/releases/download/v2026.12.27/rocx-macos_arm64.tar.xz",
-      "hash": "sha256-xywwmSbKSxBPsmJ3B9duAhrRt+BekWIhwqIc480Al4g="
+      "url": "https://github.com/Roc-Solid/rocx/releases/download/v2026.12.28/rocx-macos_arm64.tar.xz",
+      "hash": "sha256-mc7sQr0cWnNujHLmzXBOb21Y4Z8/M/N3cAQITojzICI="
     },
     "aarch64-linux": {
-      "url": "https://github.com/Roc-Solid/rocx/releases/download/v2026.12.27/rocx-linux_arm64.tar.xz",
-      "hash": "sha256-4Pd2ERm//LXqhGvgpKRl/XQ//zLSCJ0gWukxrxacLgQ="
+      "url": "https://github.com/Roc-Solid/rocx/releases/download/v2026.12.28/rocx-linux_arm64.tar.xz",
+      "hash": "sha256-jRrXoXFo3kOH99WK8YJOVCqdBILmgq2BWFVMO8FLMSw="
     },
     "x86_64-linux": {
-      "url": "https://github.com/Roc-Solid/rocx/releases/download/v2026.12.27/rocx-linux_x86_64.tar.xz",
-      "hash": "sha256-vss/pcuKuPpu28EwbzFnJQ6R8TSDAkkHGvJgag6HXx0="
+      "url": "https://github.com/Roc-Solid/rocx/releases/download/v2026.12.28/rocx-linux_x86_64.tar.xz",
+      "hash": "sha256-E98raiNx3dQ6rQqezAT1HbgAqVCy8W4R6UqATPt/pss="
     }
   }
 }
