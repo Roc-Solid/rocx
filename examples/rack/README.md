@@ -107,14 +107,14 @@ storage (packages/device).
 
 ```sh
 cd examples/rack
-../../bin/rocx build --static                 # dist/: every page, the wasm, the storage plugin's script
+../../bin/rocx build --static                 # dist/: every page, the wasm, the plugins' scripts
 ../../bin/rocx build --static --base /rack/   # the same, for a site under /rack/
 ```
 
 Rack is at https://roc-solid.github.io/rack/ so, with its APK (`just deploy-rack`, the maintainer's, which also
 publishes the update its installed apps take; the start screen looks for one every five minutes, and says
-when a new APK must be installed instead). Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build says
-nothing is left out, since no page needs a server.
+when a new APK must be installed instead). Any static host serves `dist/`: GitHub Pages, a CDN, `python3 -m http.server`. The build lists
+nothing left out, since no page needs a server.
 
 ### On Android and iOS, with no server
 

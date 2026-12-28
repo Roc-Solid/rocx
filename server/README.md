@@ -214,7 +214,7 @@ A job cut short runs again at the next start. The log is flushed before the proc
 app [program] { pf: platform "…/server/platform/main.roc" }
 
 program = {
-    init!: |started| Ok({ started }),           # the app's context, made once at the start
+    init!: |started| Ok({ started: started }),  # the app's context, made once at the start
     respond!,                                   # every request, given the context
     database: Postgres,                         # Postgres, Sqlite(path) or Turso(path)
     migrations: [{ name: "0001_tables.sql", sql: tables }],   # import "0001_tables.sql" as tables : Str
@@ -291,7 +291,7 @@ sent = Api.get_b_board({ board: "launch" }).send!({})      # Try(Board.Data, Ser
 annotation gives (its params, its body, its answer; a channel's `Channel(who, message, said)`;
 what `events!` streams). Its context type is left open. It imports the modules those types name,
 and no route file. So a store module, a job, an actor or another route can import it and call
-`Api.channel_b_board({ board }).publish!(news)` with full types. Its method is an `Endpoint.Method`: `Get`,
+`Api.channel_b_board({ board: board }).publish!(news)` with full types. Its method is an `Endpoint.Method`: `Get`,
 `Post`, `Put`, `Patch` or `Delete`, and `Channel` for a channel's (an `events!` is a `Get`). An
 endpoint of the app's own outside the routes (a test's) is made the same way:
 `Endpoint.local(Post, "/shout", |request, context, said| Ok(said))`.
@@ -386,7 +386,7 @@ get! = |{ params, .. }| {
 ```
 
 ```
-14:03:12 error rocx server: a request failed  path=/api/notes/7 method=GET status=500 route=/api/notes/[id] error="no such table: notes"
+14:03:12 error rocx server: a request failed  path=/api/notes/7 method=GET status=500 error="no such table: notes" route=/api/notes/[id]
 ```
 
 A handler that makes its own answers (a route's `respond!`, a package's handler) answers
@@ -443,7 +443,8 @@ The host has one backend per kind in `host/src/db/`, behind the same functions (
 
 SQLite is in every host; Postgres and Turso are cargo features of server/host (`postgres`,
 `turso`), both on by default. `rocx build` and `rocx build --image` build the host with the engine
-the app's program names alone (D-104), so a release refuses another as it starts.
+the app's program names and SQLite alone (D-104), so a SQLite app's release refuses a `turso:` URL
+as it starts, while a Turso app's still runs on a `sqlite:` one.
 
 **Turso writes concurrently (D-049).** Its file is in MVCC mode. `Db.transaction!` begins
 `concurrent`, each transaction on its own snapshot. When it loses to another transaction's write
@@ -1379,7 +1380,7 @@ there is no broker. Channels are built on these topics.
 ## Channels (D-020, D-057)
 
 A channel is a stream of live messages for a page, guarded by a route. The page subscribes to it
-(`Api.channel_org_org_news({ org }).subscribe!(heard!)`; `web/README.md` has the browser's side).
+(`Api.channel_org_org_news({ org: org }).subscribe!(heard!)`; `web/README.md` has the browser's side).
 
 ```roc
 # routes/org/[org]/news/+server.roc: behind the route's middleware, which hands on who is asking
@@ -1395,7 +1396,7 @@ on_close! = |{ who, tab, why, .. }| Log.info!("left", { who, tab })   # why: Dro
 
 # anywhere on the server: a request, a job, an actor
 Api.channel_org_org_news({ org: "acme" }).publish!({ title: "Launch" })
-Api.channel_rooms_room({ room }).publish_latest!(member, cursor)   # only the newest per key
+Api.channel_rooms_room({ room: room }).publish_latest!(member, cursor)   # only the newest per key
 ```
 
 ### A channel route
@@ -1442,8 +1443,8 @@ runs only briefly, one call at a time, for a check or a hook.
   headers (the tab's cookies as they are now) are used for that check and every later beat, so a
   page that signs in without a reload reaches the channels a member may. Hooks come in order on
   one stream: a channel dropped and subscribed again in one post hears its end before its start.
-  A post naming no open stream of its tab (none, a wrong id, another tab's, one that ended) is
-  refused with 404, and the hub opens a new stream.
+  One naming no open stream of its tab (none, a wrong id, another tab's, one that ended) is
+  refused with 404 among the post's `refused` (below), and the hub opens a new stream.
 - **Beats.** Every `--live-beat-ms` (15 s) the stream sends `: beat` and runs each channel's check
   again (`x-rocx-channel: check`). One that now refuses is `event: ended`, and its `on_close!` is
   told `Refused(why)`. A server error (500) at a beat ends nothing.
@@ -1893,7 +1894,7 @@ JSON keeps the fields as they are, numbers with their units in their names.
 Under `--dev`, the server lists the places to open under its address as it starts: the app's
 stories, its OpenAPI document (the page if a route of the app's answers `/openapi.html`, else the
 document if one answers `/openapi.json`, D-116), what each plugin adds (`Plugin.Link`: the mailbox,
-the sign-in page) and what the app names itself (`App.program({ links })`: its jobs console, say). A
+the sign-in page) and what the app names itself (`App.program({ links: […] })`: its jobs console, say). A
 path is the server's; a whole URL is listed as it is. In JSON it is one event, `rocx server:
 links`, a link a field.
 
@@ -1985,7 +1986,7 @@ packages/posthog for the AI's) takes the finished ones and sends them.
 Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])
 
 # a span around work, the child of the current one; its answer is the function's
-made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(List.len(lines).to_i64()) }], || Invoices.make!(order))
+made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(List.len(lines).to_i64_wrap()) }], || Invoices.make!(order))
 
 # what went wrong, on the current span
 Trace.failed!("the card was declined")
@@ -2002,7 +2003,8 @@ Trace.failed!("the card was declined")
   starts one. `Trace.start!({ from, name, attributes }, run!)` opens a span that begins a trace of
   its own, or continues the one `from` carries (`Trace.current!` in another call): packages/jobs
   keeps it with each job it queues and runs the job in it, so a request and its jobs are one trace.
-- **The log**: a line written inside a span has `trace_id` and `span_id` among its fields.
+- **The log**: a line written inside a span has `trace_id` and `span_id` among its fields, in JSON;
+  a pretty line leaves them out.
 - **Attributes** are `{ name, value }` records, a name (dotted, as OpenTelemetry's:
   `http.route`) and a `Trace.Value`: `Text`, `Int`, `Float` (a `Dec`), `Bool` or `Json`. Nothing private belongs in them: a span goes
   wherever an exporter sends it.
@@ -2599,7 +2601,8 @@ container image (D-099, D-104), and `test/dev.test.mjs` `rocx dev` naming its `.
   `<Errored>` at once; a read of a memo already gone says so in other words; a missing row's index
   is 0.
 - A release's server links the whole engine, navigation and channels included, which it never runs:
-  832 KB more than before D-158 (examples/hello's release server: 9.46 MB against 8.61).
+  832 KB more than before D-158 as it landed (examples/hello's release server: 9.46 MB against 8.61;
+  on 2026-12-28 it is 8.8 on a Mac).
 - The server speaks HTTP/1.1 only, HTTPS's too (`--tls-cert`, D-241): no HTTP/2.
 - `x64musl` hosts are built for a release, whose smoke test runs one in Alpine on x86_64, and
   `x64mac` is configured; neither has run here, D-057's x86_64 interrupt paths included.

@@ -89,7 +89,10 @@ class): `<Icon name={Retry} />`, `<Empty icon={Check} … />`, `<Notice tone={Ba
 
 ## On a phone
 
-Nothing of it runs on the phone. Both consoles are the server's pages, in documents of their own,
-for admins in a browser (a phone's browser too: they fit a narrow screen). A phone app doesn't need them.
+The consoles are made for admins in a browser (a phone's browser too: they fit a narrow screen), and
+a phone app doesn't need them. They are in documents of their own, so a link to one from the app's
+pages opens the phone's browser, where the admin signs in again. An app opened at a console's path
+(`rocx run --path /admin/jobs`) does draw it, and its forms and buttons work, but a table's columns don't line up
+(native/README.md, "Gaps").
 
 `PROPOSALS.md` says what it waits on.

@@ -77,7 +77,7 @@ view! = |_|
 				(<code>web/platform</code>), and the build copies them into the server's: <code>Html</code>, <code>Solid</code>, <code>Repeat</code>,
 				<code>Loading</code>, <code>Errored</code>, <code>Context</code>, <code>Transition</code>,
 				<code>Router</code>, <code>Search</code>, <code>Leave</code>, <code>Title</code>,
-				<code>Action</code>, <code>Variants</code>, <code>Browser</code> and
+				<code>Action</code>, <code>Submitted</code>, <code>Variants</code>, <code>Browser</code> and
 				<code>HttpStatusCode</code> for components; <code>Server</code>, <code>Endpoint</code>,
 				<code>FormBody</code>, <code>Channel</code>, <code>Events</code> and
 				<code>Middleware</code> for HTTP. The server renders a page with the engine
@@ -242,8 +242,8 @@ view! = |_|
 			<p>
 				<code>rocx build</code> turns the <code>.rocx</code> files into Roc and compiles the browser's copy
 				to wasm. It compiles the server's program, that one optimized for speed and the browser's for size, and links it
-				with the Rust host into <code>dist/server</code>, migrations and plugins' files inside, and only the
-				database engine the program names; <code>dist/static</code> holds the files it serves.
+				with the Rust host into <code>dist/server</code>, migrations and plugins' files inside, and no
+				database engine but SQLite's and the one the program names; <code>dist/static</code> holds the files it serves.
 				<code>--image</code> writes a container image of it, without a Dockerfile.
 				<code>--target arm64musl</code> (or <code>x64musl</code>) cross-compiles a static Linux executable
 				for a container. The executable takes

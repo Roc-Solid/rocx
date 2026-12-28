@@ -161,7 +161,10 @@ kept): without it the server doesn't start. The settings may be in a file instea
 `--env-file` names ([Settings in `.env`](#settings-in-env)).
 
 On SQLite or Turso the database is `data/app.db` beside where it starts: keep that folder between
-deploys, and back it up (or point `DATABASE_URL` at a file elsewhere).
+deploys, and back it up (or point `DATABASE_URL` at a file elsewhere). Copy the whole folder, with the
+server stopped: what was written last is in the files beside `app.db`. A SQLite file can be copied while
+it runs too: `sqlite3 data/app.db ".backup copy.db"`. On the machine that builds,
+keep no database in `dist/`: `rocx build` deletes that folder and writes it again.
 
 Or as a container image, which rocx writes itself (no Dockerfile, no Docker to build it):
 

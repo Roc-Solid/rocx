@@ -54,7 +54,7 @@ view! = |_|
 			<p>
 				<code>rocx build</code> puts each channel in <code>Generated/Api</code> as a function of its params,
 				like endpoints: <code>Api.channel_platform_live_lobby({"{}"})</code> here,
-				<code>Api.channel_org_org_news({"{ org }"})</code> for <code>/org/[org]/news</code>. Its type is the
+				<code>Api.channel_org_org_news({"{ org: org }"})</code> for <code>/org/[org]/news</code>. Its type is the
 				<code>Channel(who, message, said)</code> from <code>channel!</code>'s annotation.
 				<code>Generated/Api</code> imports no route file, so a job, an actor or any server module can import
 				it and publish on a channel by name, type-checked.

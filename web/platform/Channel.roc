@@ -11,7 +11,7 @@
 ## channel! = |{ params, context, .. }| if context.org == params.org Ok(Channel.allow(context.name)) else Err(Forbidden)
 ## ```
 ##
-## `Generated/Api` has it as a function of its params (`Api.channel_org_org_news({ org })`): a
+## `Generated/Api` has it as a function of its params (`Api.channel_org_org_news({ org: org })`): a
 ## component subscribes to it (`Endpoint.subscribe!`) and says things on it (`Endpoint.say!`); the
 ## server publishes on it (`Endpoint.publish!`). The route may define hooks beside it: `receive!`,
 ## what pages say; `on_open!`, what a subscriber is sent first, each time it subscribes;

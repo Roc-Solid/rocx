@@ -22,6 +22,7 @@ the server's half of an app sees it), and list its plugin:
 app [program] { ai: "../packages/ai/main.roc", crypto: "../packages/crypto/main.roc", pf: platform "../server/platform/main.roc", tools: "../packages/tools/main.roc" }
 
 import ai.Ai
+import Generated/App
 
 program = App.program({
     init!: |_started| Ok({}),

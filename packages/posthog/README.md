@@ -132,7 +132,9 @@ uses and its tests check.
 
 The server's half reports as it does for a browser: a phone app's pages talk to the same server, so
 its 5xx answers, `capture!`, failed jobs, `track!`, `identify!` and a model's calls arrive the same
-way. The page's script doesn't run on a
+way. Page views don't: the page the app opens at is counted, and the ones it goes to from there are
+drawn from the app, with no request for the page, so they aren't (`track!` in an endpoint they read
+says what people do there). The page's script doesn't run on a
 phone: Android and iOS draw the pages as native views, with no JavaScript
 ([native/README.md](../../native/README.md)), and no phone half does the script's work, so a
 phone's own page errors aren't reported.

@@ -483,12 +483,10 @@ view! = |_|
 			<Code source={"node packages/intl/tools/locales.mjs > packages/intl/Locales.roc\nrocx fmt packages/intl"} plain numbers={Bool.False} />
 			<p>
 				An app's wasm holds only the locales it names, under 1 KB (brotli) each. The code is the larger part
-				and grows with what the app calls. Measured on 2026-11-21 (<code>--opt=size</code>, brotli), before
-				the browser's host moved to Rust (D-090): to a small app of 19.8 KB, numbers alone added 12.6 KB,
-				all the formatting 22.1 KB, messages too 34.5 KB, and <code>Validation.catalog</code> (nine
-				languages) too 39.1 KB.
-				The demo above added about 17 KB to this site's wasm (the store, the picker, numbers, money, dates
-				and relative times in five locales; three would have saved 1.2 KB).
+				and grows with what the app calls. Measured on 2026-12-28 (<code>rocx build</code>,
+				brotli, one locale): to a small app's own 23.6 KB, whole numbers alone added 6.0 KB, numbers,
+				money, dates and relative times 14.4 KB, messages too 21.8 KB, and
+				<code>Validation.catalog</code> (nine languages) too 27.2 KB.
 			</p>
 
 			<Heading id="differences">Differences from JavaScript's Intl</Heading>

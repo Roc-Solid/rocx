@@ -31,8 +31,9 @@ To be two people at once, open the board in a second browser, or in a private wi
 one browser share their cookies, and so their session, so they are the same person.
 
 `BOARD_LEASE_TTL_MS` sets how long an edit lease lasts without being renewed (30000 ms by default;
-the tests make it short): `BOARD_LEASE_TTL_MS=5000 ../../bin/rocx dev`. A line in a `.env` beside
-`main.roc` works too: `rocx dev` gives that file to the server.
+the tests make it short): `BOARD_LEASE_TTL_MS=15000 ../../bin/rocx dev`. Keep it above 10000: an open
+card renews its lease every 10 seconds, so a shorter one runs out while the card is still open. A line
+in a `.env` beside `main.roc` works too: `rocx dev` gives that file to the server.
 
 ### Build it as it would ship
 

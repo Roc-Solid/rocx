@@ -185,7 +185,7 @@ view! = |_|
 			</ul>
 			<Code
 				title="Anywhere on the server"
-				source={"Trace.baggage!([{ name: \"enduser.id\", value: Text(member.id) }])   # who the trace is for: every span of it carries it\nmade = Trace.span!(\"invoice\", [{ name: \"invoice.lines\", value: Int(List.len(lines).to_i64()) }], || Invoices.make!(order))\nTrace.failed!(\"the card was declined\")              # the current span is an error, saying why"}
+				source={"Trace.baggage!([{ name: \"enduser.id\", value: Text(member.id) }])   # who the trace is for: every span of it carries it\nmade = Trace.span!(\"invoice\", [{ name: \"invoice.lines\", value: Int(List.len(lines).to_i64_wrap()) }], || Invoices.make!(order))\nTrace.failed!(\"the card was declined\")              # the current span is an error, saying why"}
 				numbers={Bool.False}
 			/>
 			<p>
@@ -201,7 +201,7 @@ view! = |_|
 					<thead><tr><th>Variable</th><th>What it sets</th></tr></thead>
 					<tbody>
 						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code></td><td>the full URL spans go to, instead of the endpoint with <code>/v1/traces</code></td></tr>
-						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_HEADERS</code></td><td>the spans' own headers, <code>name=value,…</code>; else the metrics' (<code>OTEL_EXPORTER_OTLP_HEADERS</code>, or the plugin's <code>headers!</code>)</td></tr>
+						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_HEADERS</code></td><td>the spans' own headers, <code>name=value,…</code>; else the metrics' (the plugin's <code>headers!</code>, or <code>OTEL_EXPORTER_OTLP_METRICS_HEADERS</code>, else <code>OTEL_EXPORTER_OTLP_HEADERS</code>)</td></tr>
 						<tr><td><code>OTEL_EXPORTER_OTLP_TRACES_TIMEOUT</code></td><td>milliseconds a send may take (10000)</td></tr>
 						<tr><td><code>OTEL_TRACES_EXPORTER=none</code></td><td>spans off, metrics on (and <code>OTEL_METRICS_EXPORTER=none</code> the other way round)</td></tr>
 					</tbody>

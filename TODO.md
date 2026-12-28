@@ -23,6 +23,51 @@ and what is parked, with why.
   `delta`, such as -3 for a history jump), but `retry` goes to the entry before this one for any
   negative `delta`.
 
+Found by running every example and sample on 2026-12-28 (each seen happen; none has a test yet):
+
+- **Data can be lost:**
+  - The server doesn't close its databases as it stops (`server/host/src/db`'s pool is a static), so SQLite
+    never moves the `-wal` into the file: a copy of `app.db` alone, after a clean stop, can hold no tables.
+    The docs say to copy every file; closing the connections would make the plain copy whole.
+  - `rocx build` deletes `dist/` whole (`rocx-cli/Release.roc`), a database in `dist/data` with it, and says
+    nothing: refuse, or keep what the build didn't write.
+- **A page says "Live" after its connection is gone** (examples/checkboxes, quiz and board, cut off through a
+  proxy: still green 45 s later). `Channel.Event` has no case for a lost stream, so an app can't know.
+- **`rocx dev`:** restarts at each write to a Turso database (`.db-log` isn't among the files `Dev.roc`'s
+  `app_edit!` leaves out); misses a `.env` or a `static/` made after it started; doesn't come back, as its
+  message says it would, once a deleted `.env` is followed by a save; builds again for any file written in the
+  app's folder (a log, `board.tar`).
+- **Builds that fail:** a `+mount.roc` at `/admin` on macOS, where `Generated/Admin` and the package's
+  `Generated/admin` are one folder; an app whose only pages are mounted ones ("the app's pages weren't found in
+  the wasm", `split/src/lib.rs`, though `rocx check` passes); `guard.Checks` in a browser's program, which
+  `packages/guard/browser.roc` lists and which imports `pf.Server`.
+- **packages/otel:** a file the host sends (`FileStorage.serve!`, `Server.stored`) is counted with status 200
+  when the client got a 404, 206, 304 or 416; a gauge with a counter's name and other attributes is sent as
+  the counter's point, not dropped (`Points.add`).
+- **Examples:** notes' Preview is blank at a phone's width (`.editor:has(.tabs:not([hidden])) .preview` wins over
+  `.previewing`, `Ui/Editor.rocx`); uptime's status page is wider than a 320 or 360 px screen, its charts'
+  labels leave their card at 1200 px, and it says "failed 1 checks" and "no answer in 0 s"; its alert mails give
+  up after five tries in 15 seconds; quiz's podium shows at once though it is written to rise (nothing plays the
+  first time a list settles), and "Go on now" is below a 1080 px screen; Rack's ⋯ button's focus ring is
+  cut off at 60rem and wider, and its iOS picture is of an older layout.
+- **Small:** `yes` sent for a Bool field is refused with "is yes or no (on, true or 1; …), not "yes""; a row's key
+  as a string with its index (`key={"r${i}"}`) says "Nothing is named i" and not to write `key={i}`;
+  `<VirtualList row_height={0}>` is 0 px high, not 1; a package named by an absolute path isn't found for a
+  `content/` collection; the dev mailbox speaks of a week though nothing expires; `rocx help nonsense` and `rocx fmt
+  <no such path>` exit 0; "auth: auth:" and "Roc crashed Roc crashed" in two messages; `just db-bench` can't be
+  told where to write, so a quick look replaces the committed results; the docs' components page is wider than an
+  800 px screen; `pages.txt` names a `<Lazy>` part's chunk that its page already lists.
+- **On Android** (each compared with Chromium; `native/README.md` lists the known gaps): a static `style="…"` is ignored,
+  so `<VirtualList>` doesn't scroll and stops after its first rows; a select's list on a dark page is black on
+  dark; a block `<img>` with a width and a height grows to its picture's shape (inline it doesn't); `aria-label`
+  on a button with text is ignored; Tab skips a link inside a line of text, and stops on a radio's `<label>` as
+  well as the radio; a required radio group left empty says nothing; `<button>` isn't border-box;
+  a `box-shadow` with an offset and a blur is a hard band; an inline background has a hole where an element is
+  nested; `<dialog open>` takes the full width; links between a mounted tree and the app's own pages open the
+  system's browser, without the app's session; the dev client reloads to `/`, not to the page shown; `--aab`
+  with no release key calls Android's debug key the app's upload key; `native/evidence/run.sh` with no argument looks
+  a folder above the repository.
+
 ## Waiting on the maintainer's decision
 
 - **examples/rack's start screen** (`examples/rack/stories/Intros.rocx`): the app's (a card for a

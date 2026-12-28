@@ -53,7 +53,7 @@ AppNotes := [].{
 			shows: ["A typed Markdown collection from content/, checked at build", "Two languages with packages/intl, Atom feeds and a sitemap", "Server-only pages (<NoHydration>) with two parts that hydrate", "Kv and packages/guard: reactions, a rate limit, security headers", "A typed JSON API with its OpenAPI page"],
 			shots: [
 				{ file: "home", alt: "The journal's front page: the latest posts with their dates and tags", caption: "The front page", phone: Bool.False },
-				{ file: "post", alt: "A post on a phone, with its reactions under it", caption: "A post, on a phone", phone: Bool.True },
+				{ file: "post", alt: "A post on a phone: its title, writer and day, its cover, and its table of contents", caption: "A post, on a phone", phone: Bool.True },
 				{ file: "polish", alt: "The front page in Polish, on a phone", caption: "The same, in Polish", phone: Bool.True },
 			],
 		},
@@ -90,7 +90,7 @@ AppNotes := [].{
 			shows: ["Jobs, cron and email as plugins", "OpenTelemetry metrics from packages/otel's plugin: request times, check latency, each monitor up or down", "The admin's database tables and jobs console (a mounted tree), behind a password and packages/auth's sessions", "Charts, and a channel for the live page"],
 			shots: [
 				{ file: "status", alt: "The status page: each service's state, its uptime and its last days", caption: "The status page", phone: Bool.False },
-				{ file: "monitor", alt: "A monitor's page: its response time charted, and its incidents", caption: "A monitor", phone: Bool.False },
+				{ file: "monitor", alt: "A monitor's page: its state, its uptime, and its response time charted", caption: "A monitor", phone: Bool.False },
 			],
 		},
 		{
@@ -139,7 +139,7 @@ AppNotes := [].{
 			summary: "A score keeper for letter-tile word games: each move typed straight onto Rack's board as it is on the table (a square tapped, the word typed, each letter landing on the next square), scored as it is typed (every word it makes, the bonus squares, a blank, 50 for all seven tiles), in Polish or English tiles, checked when it is played; a past move changed (a word mistyped), the later ones scored again; the first round's order picked on the board; the letters not seen yet, the end with what is left on each rack, and the games played, replayed move by move. In English or Polish, the device's language unless another is picked. Everything is kept on the device, so it runs as a static copy in a browser and as an app on Android and iOS, with no server at all.",
 			shows: ["An app with no server: a static copy on the web, phone apps with origin=none", "Signals and a list of games kept on the device: packages/device, on Browser.ask!", "Two languages with no server: packages/intl and the device's (Browser.languages!)", "A grid of 225 buttons by keyboard and screen reader: arrow keys, one Tab stop, named squares", "Rules in plain Roc: a word laid, checked and scored, a game replayed from its moves", "One page drawn by the browser, Android and iOS (D-160)"],
 			shots: [
-				{ file: "game", alt: "A game on a phone-sized browser: the scores, the board with three words on it and a fourth being laid, what it scores word by word, and the move's field", caption: "A word being laid, in a phone's browser", phone: Bool.True },
+				{ file: "game", alt: "A game on a phone-sized browser: the scores, the board with three words on it and a fourth being laid, what it scores, and the buttons that play it, pass or exchange", caption: "A word being laid, in a phone's browser", phone: Bool.True },
 				{ file: "android", alt: "The same page on Android's emulator, drawn as native views, its data in the app's SharedPreferences", caption: "On Android, with no server", phone: Bool.True },
 				{ file: "ios", alt: "The same page on iOS's simulator, drawn as UIKit views, its data in the app's NSUserDefaults", caption: "On iOS, with no server", phone: Bool.True },
 			],

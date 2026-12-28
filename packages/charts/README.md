@@ -74,8 +74,7 @@ Neon's glow) is left out. Each frame of a glide sends the whole drawing again, s
 few milliseconds a frame (`native/README.md`).
 
 `<CandleChart>` draws the same way: its candles are four paths, its range is a menu, and its
-interval's button and marks are buttons. Its width is measured (`on:viewport`),
-which is untried on a phone.
+interval's button and marks are buttons. Its width is measured (`on:viewport`), as in a browser.
 
 Pointing at a chart follows the pointer over its plot (`on:pointermove.point`), which rocx's phones
 don't have yet: there a chart shows what it shows with nothing pointed at.

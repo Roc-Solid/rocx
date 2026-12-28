@@ -103,7 +103,8 @@ file changed. Under `rocx dev` every name is plain.
   `ROCX_UPDATES_KEY` in the `.env`). `ROCX_ANDROID_KEYSTORE` (base64) and `ROCX_ANDROID_KEYSTORE_PASSWORD` in
   the `.env` sign the APK with the app's own key, which it needs before anyone installs it. `--android --aab` makes
   an app bundle for Google Play, signed with that key.
-- `rocx generate`: writes `Generated/` and the browser's copy without building, for editors.
+- `rocx generate`: writes `Generated/` and the `.roc` beside each `.rocx` without building, for
+  editors; `--client <dir>` writes the browser's copy of the app too.
 - `rocx agents`: rewrites the rocx block in AGENTS.md (this guide's summary).
 - `rocx upgrade [version]`: moves the app onto the latest release (or the one named), and says
   where the notes of the releases it moved past are. Read them: each lists what it took away, with
@@ -125,7 +126,7 @@ file changed. Under `rocx dev` every name is plain.
   own `Params : { id : I64 }` alias. Nothing is read across folders, so a page and its endpoint
   under `api/` each say the type. A path part that doesn't read as its type is a 404 before
   anything runs.
-- Links use `Paths` (`Paths.lists_id({ id })`), which rocx writes from the routes: a wrong param
+- Links use `Paths` (`Paths.lists_id({ id: id })`), which rocx writes from the routes: a wrong param
   doesn't compile.
 
 ## Endpoints

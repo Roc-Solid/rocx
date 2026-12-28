@@ -115,7 +115,7 @@ view! = |_|
 			(<code>.send!(arg)</code>), answered in-process by its route, behind its own middleware, with the MCP
 			request's headers (its <code>authorization</code>, its cookies), so an agent can do what the same
 			credentials can do over HTTP, and no more. Each such call is a second request through the app's
-			middleware, inside the MCP request: it has its own log line, and a rate limit counts it too. This
+			middleware, inside the MCP request, so a rate limit counts it too. This
 			sketch serves one and makes one tool of each kind:
 		</p>
 		<Code title="A sketch (this site serves no MCP): the route, its middleware, and the server" source={Sources.mcp_http_sketch.rocx} />

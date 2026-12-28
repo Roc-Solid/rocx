@@ -184,7 +184,7 @@ view! = |_|
 				macOS too: the prebuilt host carries musl's C library and unwinder. To deploy:
 			</p>
 			<ul>
-				<li>Put it in a container with the app's static files: <code>rocx build --image</code> writes an image of nothing else, without a Dockerfile, for <code>docker load -i my-app.tar</code> (<a href={"${Paths.tooling}#commands"}>rocx</a>). With only the app's database engine and no debug info, a hello world's image is 3.7 MB to send.</li>
+				<li>Put it in a container with the app's static files: <code>rocx build --image</code> writes an image of nothing else, without a Dockerfile, for <code>docker load -i my-app.tar</code> (<a href={"${Paths.tooling}#commands"}>rocx</a>). With no database engine the app doesn't name but SQLite's, and no debug info, <code>examples/hello</code>'s image is 4.9 MB to send.</li>
 				<li>Give a Postgres app a <code>DATABASE_URL</code>, a SQLite app a file on a volume (<code>--database-url sqlite:/data/app.db</code>).</li>
 				<li>Pass settings (<code>APP_SECRET</code>, <code>SMTP_URL</code>, an API's key) as environment variables, or in a file read at start (<code>--env-file</code>; the environment wins, unless its variable is empty). A plugin missing a setting stops the start, naming it.</li>
 				<li>Put a TLS proxy in front, and set <code>PUBLIC_URL</code> to the public address for the links the app sends (<a href={Paths.platform_settings}>settings</a>).</li>

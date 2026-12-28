@@ -373,9 +373,9 @@ or a stream, and its database, migrations, actors, log format, plugins and route
   [roc-pg](https://github.com/niclas-ahden/roc-pg), a Postgres client whose queries are checked at
   build time, runs on the platform's `Tcp`.
 - `rocx build --target arm64musl` builds one static Linux executable (and what it serves) into
-  dist/, from a Mac too, with the database engine the app's program names alone and no debug info;
+  dist/, from a Mac too, with SQLite and the database engine the app's program names, and no debug info;
   `rocx build --image` puts it in a container image with nothing else in it, written by rocx (no
-  Dockerfile, no Docker to build it): a hello world's is 3.7 MB to send.
+  Dockerfile, no Docker to build it): examples/hello's is 4.9 MB to send.
 
 `server/README.md` has every module's API, and the docs' [platform pages](https://roc-solid.github.io/platform)
 and [reference](https://roc-solid.github.io/platform/reference) cover each part.

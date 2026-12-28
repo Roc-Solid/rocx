@@ -59,12 +59,12 @@ import device.StorageList
 games : StorageList(Game)
 games = Storage.list("acme.games")
 
-games.put!(game.id, game)                        # one item written, however many there are
+_ = games.put!(game.id, game)                    # one item written, however many there are
 match games.latest!({ limit: 20 }) {             # a page, the newest first
 	Ok(items) => …                               # each Kept({ id, at, value }) or Unreadable({ … })
 	Err(_) => …
 }
-games.remove!(game.id)
+_ = games.remove!(game.id)                       # both answer a Try: what couldn't be kept
 ```
 
 A page shows a list as a signal, `signal!`: the newest items, read once the page is drawn and again after

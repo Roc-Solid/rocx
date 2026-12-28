@@ -21,6 +21,8 @@ app [program] { chat: "../packages/chat/main.roc", pf: platform "../server/platf
 
 import chat.Chat
 import slack.Slack
+import Generated/App
+import Helpdesk
 
 program = App.program({
     init!: |_started| Ok({}),

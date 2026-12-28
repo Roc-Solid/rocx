@@ -25,6 +25,7 @@ app [program] { auth: "../packages/auth/main.roc", email: "../packages/email/mai
 
 import auth.Auth
 import email.Email
+import Generated/App
 import Accounts
 
 program = App.program({
@@ -151,7 +152,11 @@ OAuth client beside the web one. The host does its half by itself (native/README
 [Phone apps](https://roc-solid.github.io/ecosystem/auth#phone) has the steps and their safety.
 
 On iOS (the simulator) the shell has no browser tab and no account sheet yet: a provider opens in
-Safari, which doesn't come back to the app. A sign-in that stays on the app's own pages (the dev
-sign-in, a code) works as in a browser.
+Safari, which doesn't come back to the app.
+
+A sign-in that stays on the app's own pages (a password, the dev sign-in, a code) works as in a
+browser, and lasts when the app starts again. A mailed link doesn't sign the app in: the app can ask for one, but
+the link opens in the phone's browser, and signs that browser in. Give a phone app's people a
+password or a provider too.
 
 `PROPOSALS.md` says what it waits on.

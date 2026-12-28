@@ -257,8 +257,13 @@ view! = |_|
 				</li>
 				<li>
 					<strong>SQLite's file</strong> is in WAL mode, with <code>-wal</code> and <code>-shm</code> files
-					beside it. Back it up with <code>sqlite3 data/plate.db ".backup copy.db"</code>, or copy it while
-					the server is stopped (a Turso file only that way: the server holds it while it runs).
+					beside it. What was written last, or all of it in a small app, is in the <code>-wal</code> file,
+					also once the server has stopped, so a copy of the <code>.db</code> file alone loses it. Back it
+					up with <code>sqlite3 data/plate.db ".backup copy.db"</code>, which works while the server runs,
+					or stop the server and copy the files together (<code>data/plate.db*</code>). A Turso file only
+					that second way: the server holds it while it runs, and its last writes are in a
+					<code>-log</code> file beside it. Before you put a copy back, remove the files that are there: an
+					old <code>-wal</code> is read as the copy's own.
 				</li>
 			</ul>
 
@@ -342,8 +347,9 @@ view! = |_|
 			<p>
 				The URL picks the engine: <code>--database-url turso:data/plate.db</code> runs a SQLite app on Turso,
 				and <code>sqlite:</code> a Turso app on SQLite, to compare them under <code>rocx dev</code>. A release
-				(<code>rocx build</code>, <code>--image</code>) has only the engine its program names, to stay
-				small, and refuses another at start.
+				(<code>rocx build</code>, <code>--image</code>) leaves out the engines its program doesn't name, to
+				stay small, but for SQLite, which every server has: a SQLite app's release refuses a
+				<code>turso:</code> URL at start.
 			</p>
 			<p>
 				<strong>What Turso adds: writes at the same time.</strong> Its file is in MVCC mode. A transaction
@@ -364,7 +370,7 @@ view! = |_|
 				</li>
 				<li>
 					The server locks a Turso file while it runs (an OS lock), so <code>sqlite3</code> or a test's
-					<code>node:sqlite</code> opens it only after the server stops.
+					<code>node:sqlite</code> opens it only after the server stops, and once it is given back, as above.
 				</li>
 				<li>
 					Turso has no FTS5, so the full-text search in <code>examples/notes</code> and

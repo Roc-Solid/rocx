@@ -46,9 +46,9 @@ and waits with no loop, counter or queue of its own. Past 10,000 waiting events 
 
 **Changes, not noise.** The host knows each file in a watched tree by its size and modification
 time. When the system names a path, the host looks at it again, and reports the file only when it
-differs, appeared or went. A touch that changes only metadata, an event delivered late, or an
-editor's temporary file that came and went is no change. Changes that come back to back are
-reported as one event.
+differs, appeared or went. A change of its permissions alone, an event delivered late, or an
+editor's temporary file that came and went is no change; a `touch` is one, as it sets the time.
+Changes that come back to back are reported as one event.
 
 **Watching on macOS** uses FSEvents, loaded when watching starts (`dlopen`): Roc links a program
 against the C library alone, so CoreServices can't be linked in. A write is seen within a few

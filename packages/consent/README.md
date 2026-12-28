@@ -150,7 +150,7 @@ Its classes are `consent-banner`, `consent-choices` and `consent-buttons`.
 | Target | What happens |
 |---|---|
 | A browser | the banner asks; `static/consent.js` loads and forgets the scripts |
-| Android, iOS | not tried on a phone yet. The banner and `<Consented>` are markup the phone draws from the same state. `<ConsentScript>` does nothing, since a phone runs no page scripts (`consent.load` and `consent.forget` have no native half, and a call with none does nothing) |
+| Android, iOS | tried on Android only: the banner asks, an answer is kept when the app starts again, and it can be changed. The banner and `<Consented>` are markup the phone draws from the same state. `<ConsentScript>` does nothing, since a phone runs no page scripts (`consent.load` and `consent.forget` have no native half, and a call with none does nothing) |
 
 ## Tested
 

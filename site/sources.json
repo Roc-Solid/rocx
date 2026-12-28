@@ -685,6 +685,7 @@
 		{ "name": "audio_module", "file": "packages/device/Audio.roc" },
 		{ "name": "audio_player", "file": "packages/device/static/audio.js" },
 		{ "name": "device_install", "file": "examples/pomodoro/main.roc", "pick": [
+			"import device.AudioPlayer",
 			"import device.Updater",
 			"import device.Vibrator",
 			"program = App.program({",
@@ -698,6 +699,7 @@
 			"ended! = || {",
 			"Audio.play!(",
 			"Vibrate.pattern!(",
+			"set_left!(Pomodoro.length(next))",
 			"}"
 		] },
 		{ "name": "updates_module", "file": "packages/device/Updates.roc", "defined": ["ready!", "restart!", "check!"] },
@@ -968,7 +970,10 @@
 			"Err(JobErr(why))",
 			"}",
 			"(Post, \"/jobs/later\") =>",
-			"match Job.enqueue!("
+			"match Job.enqueue!(",
+			"Ok({}) =>",
+			"Err(JobErr(why))",
+			"}"
 		] },
 		{ "name": "platform_mail_job", "file": "server/test/app/main.roc", "pick": [
 			"## Sends an email.",

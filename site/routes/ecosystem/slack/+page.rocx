@@ -40,8 +40,8 @@ view! = |_|
 
 			<Heading id="install">Installing it</Heading>
 			<p>
-				Name the package in the app's header with the four it uses (<code>chat</code>, <code>crypto</code>,
-				<code>tools</code>, <code>websocket</code>), and list its <a href={"${Paths.platform_server}#plugins"}>plugin</a> with your
+				Name the package in the app's header, with <code>chat</code> where your handler imports
+				<code>chat.Chat</code> (the others it uses, it names itself), and list its <a href={"${Paths.platform_server}#plugins"}>plugin</a> with your
 				handler. The example's <code>main.roc</code>:
 			</p>
 			<Code title={Sources.slack_example_main.file} source={Sources.slack_example_main.rocx} />

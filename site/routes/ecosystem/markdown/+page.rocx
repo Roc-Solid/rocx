@@ -303,8 +303,8 @@ view! = |_|
 			<p>
 				This page's examples are rendered once, when the site is built, inside <code>{"<NoHydration>"}</code>:
 				the browser keeps the server's markup, and none of the parser is in its wasm. Do the same for a post
-				or a docs page. Hydrating <code>{"<Markdown>"}</code> carries the parser to the browser: about 225 KB
-				more wasm (73 KB gzipped), measured in a small app.
+				or a docs page. Hydrating <code>{"<Markdown>"}</code> carries the parser to the browser: about 214 KB
+				more wasm (42 KB with brotli, 54 KB gzipped), measured in a small app on 2026-12-28.
 			</p>
 			<p>
 				A live preview is worth that. Keep the text in a signal, <code>draft!</code>, set by a

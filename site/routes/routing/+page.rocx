@@ -403,10 +403,10 @@ view! = |_|
 				<table>
 					<thead><tr><th>Write</th><th>What it does</th></tr></thead>
 					<tbody>
-						<tr><td><code>{"<a href={Paths.blog_slug({ slug })}>"}</code></td><td>renders the page in place. Any plain link does: in markup, in Markdown, inside a <code>{"<NoHydration>"}</code></td></tr>
+						<tr><td><code>{"<a href={Paths.blog_slug({ slug: slug })}>"}</code></td><td>renders the page in place. Any plain link does: in markup, in Markdown, inside a <code>{"<NoHydration>"}</code></td></tr>
 						<tr><td><code>{"<a href={…} replace noscroll>"}</code></td><td>replaces the history entry instead of pushing one; keeps the scroll where it is</td></tr>
 						<tr><td><code>{"rel=\"external\""}</code>, <code>target</code>, <code>download</code>, a modifier key</td><td>left to the browser: a reload, a new tab, a download</td></tr>
-						<tr><td><code>{"navigate!(Paths.blog_slug({ slug }))"}</code></td><td>in a handler: goes to that page once the handler is done. <code>{"navigate_with!(to, { replace: Bool.True })"}</code> takes Solid Router's options, any left out (<code>{"import pf.Router exposing [navigate!, navigate_with!]"}</code>)</td></tr>
+						<tr><td><code>{"navigate!(Paths.blog_slug({ slug: slug }))"}</code></td><td>in a handler: goes to that page once the handler is done. <code>{"navigate_with!(to, { replace: Bool.True })"}</code> takes Solid Router's options, any left out (<code>{"import pf.Router exposing [navigate!, navigate_with!]"}</code>)</td></tr>
 						<tr><td><code>{"Router.is_routing!()"}</code></td><td>whether a navigation is on its way, tracked: a progress bar's <code>{"class:on={…}"}</code></td></tr>
 						<tr><td><code>{"Router.location!()"}</code></td><td>where the page is, <code>{"{ path, query }"}</code>, tracked: a hole that reads it follows each navigation</td></tr>
 						<tr><td><code>{"a[aria-current=\"page\"]"}</code>, <code>{"a[aria-current=\"true\"]"}</code></td><td>every link to one of the app's pages says where the page is: <code>page</code> at its path (and its query, if it has one), <code>true</code> at a path under it (never <code>/</code>), kept right as you navigate. A link that writes its own <code>aria-current</code> is left alone. Style with CSS</td></tr>

@@ -72,5 +72,7 @@ scenes on its timeline with `<Sequence>` (`from`, `frames`, `hold`), and a page 
 ## On a phone
 
 Nothing here reaches past Roc in a page: `<Player>` and `<Sequence>` are Roc on the platform's own
-`on_frame!` and `on:viewport`, so there is no call or script for a phone to answer. `clock.js` is
-`rocx render`'s: it runs in the renderer's Chromium, never in an app's page.
+`on_frame!` and `on:viewport`, so there is no call or script for a phone to answer. The bar under
+the video is an `<input type="range">`, which a phone shows as a text field so far: it holds the
+frame's number, and typing one goes there. `clock.js` is `rocx render`'s: it runs in the renderer's
+Chromium, never in an app's page.

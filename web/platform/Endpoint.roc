@@ -150,7 +150,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 		}
 
 	## A GET endpoint's answer, as a plain value, for a component or a computation
-	## (`create_memo!(|| Api.get_profile({ id }).read!())`): one definition of a page's data, the
+	## (`create_memo!(|| Api.get_profile({ id: id }).read!())`): one definition of a page's data, the
 	## endpoint's, read where the page renders.
 	##
 	## - While the server renders the page, the server answers it in-process. The GET goes through the
@@ -211,7 +211,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 		}
 
 	## Its answer, a refusal as a value: `Ok(result)`, or `Err(Refused(404, why))` and the like
-	## (`Api.post_shout({}).send!({ word })`). From a handler, in the browser, the handler stops
+	## (`Api.post_shout({}).send!({ word: word })`). From a handler, in the browser, the handler stops
 	## until the answer is in, and runs again then; no answer at all (offline) shows the nearest
 	## <Errored>. A GET
 	## (`Api.get_board({}).send!({})`) is asked as `read!` asks it, while the page renders too, for a
@@ -231,7 +231,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 		}
 
 	## In the browser, from a handler (an effect's `apply`, an event's): listens to an endpoint's events
-	## (server-sent events: its `events!`), as they come (`Api.events_count_to({ to }).listen!(heard!)`): `heard!` runs, as
+	## (server-sent events: its `events!`), as they come (`Api.events_count_to({ to: to }).listen!(heard!)`): `heard!` runs, as
 	## a handler does, for each event, typed, then once with `Ended`; or with what went wrong: a
 	## refusal (an answer that isn't a stream), no answer (offline, or a stream cut off), or an event
 	## it can't read.
@@ -255,7 +255,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 
 	## From a component, in the browser: subscribes to a channel (a route's `channel!`), from an
 	## effect, until the effect runs again or its component goes
-	## (`create_effect!(|| org!(), |org| Api.channel_org_org_news({ org }).subscribe!(heard!))`).
+	## (`create_effect!(|| org!(), |org| Api.channel_org_org_news({ org: org }).subscribe!(heard!))`).
 	## `heard!` is given what its subscription hears (`Channel.Event`), in order, one at a time:
 	## `Resync` when it should read its data again, then each `Message`; or why it hears nothing.
 	##
@@ -277,7 +277,7 @@ Endpoint(context, arg, result) :: { method : Endpoint.Method, url : Str, run : S
 
 	## From a component, in the browser: says `said` on a channel, to the server, where its route's
 	## `receive!` hears it, if its check lets the page in
-	## (`Api.channel_rooms_room({ room }).say!(Moved({ x, y }))`). What a page says in one frame goes
+	## (`Api.channel_rooms_room({ room: room }).say!(Moved({ x, y }))`). What a page says in one frame goes
 	## in one request (`POST /rocx/live/send`); nothing waits for it, and a refusal is a warning in
 	## the console. Not on the server.
 	say! : Endpoint(context, {}, Channel(who, message, said)), said => {}

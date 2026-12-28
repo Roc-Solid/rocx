@@ -175,8 +175,9 @@ bin/rocx build examples/rack --ios     # the simulator's, its stylesheet compile
 # The app on the native host, on the Mac (no phone)
 cargo build --manifest-path native/Cargo.toml -p rocx-native-mac
 native/target/debug/rocx-native-mac --app native/phone-hello/build/apk/app.wasm --origin http://127.0.0.1:8095 show wait:800 tap:Tap type:hello tap:Send wait:800 show
-# Navigation's steps (D-138): a start path, the cookie jar's directory, links, back, the history
-native/target/debug/rocx-native-mac --origin http://127.0.0.1:8095 --path /login --files /tmp/jar \
+# Navigation's steps (D-138), for an app with a sign-in page: a start path, the cookie jar's
+# directory, links, back, the history. --app is always needed: build/apk/app.wasm of an app built with --android
+native/target/debug/rocx-native-mac --app app/build/apk/app.wasm --origin http://127.0.0.1:8095 --path /login --files /tmp/jar \
     wait:800 type:ada@acme.example enter wait:800 where cookies link:Settings wait:800 back where
 ```
 
@@ -195,9 +196,9 @@ wrote it); Google's account sheet's (D-150): `--google <path>` (the manifest's),
 (the client id and nonce the sheet was shown with, for a script to make a token), `google:<token>`
 and `google-from:<file>` (the sheet gave that ID token), `google-cancel`, `google-fail:<why>`.
 The emulator reaches a server on the Mac at `10.0.2.2`; with `adb reverse tcp:<port> tcp:<port>` it
-reaches it at `http://localhost:<port>`, the same origin a browser on the Mac has, so cookies, a
-server's cross-site form check and its redirects to its own origin agree (`--origin
-http://localhost:<port>`). `rocx run --path /login` opens the app at a path, `--origin` at another
+reaches it at `http://127.0.0.1:<port>`, the address `rocx dev` says is the server's own, so cookies, a
+server's cross-site form check, its redirects to its own origin and a provider's way back to it agree
+(`--origin http://127.0.0.1:<port>`; at `localhost` a provider's sign-in comes back without its cookies). `rocx run --path /login` opens the app at a path, `--origin` at another
 server than its build's, and `--device` says which phone.
 
 `rocx build --android` (`rocx-cli/Android.roc`, D-265; `rocx help build` lists its options) makes, in
@@ -335,8 +336,8 @@ The computer's address is `ipconfig getifaddr en0` (en1, en2; Linux's `hostname 
 `$ROCX_LAN_IP`.
 
 - **The dev client** (`rocx-dev.apk`, in a clone's `native/android/build/dev-client/`, else the app's
-  `build/android/dev-client/`; `dev.rocx.devclient`, 2.8 MB since
-  D-150: the shell's dex and Kotlin's library's, whole) is the
+  `build/android/dev-client/`; `dev.rocx.devclient`, 6.1 MB: the
+  host, the shell's dex and Kotlin's library's, whole) is the
   shell and the host every app has, with no app, and `rocx.dev` in its manifest, which says it is the
   dev client. Every 150 ms it asks the server for `/rocx/android/latest.json`; a new build's module is
   downloaded and started in place of the last (`Rocx.reload`).
@@ -554,6 +555,9 @@ The app's pages are all in its library; a navigation goes where the browser's wo
   the page's document (`accept: text/html`, `x-rocx-navigate: 1`): where the server sends the app,
   and the flash it says (`rocx-flash`). On the emulator, a tap to Rack's next page applied in under
   a millisecond.
+- **A tree of pages mounted with `+mount.roc`** (packages/admin's consoles) is a document of its own.
+  Opened at its path (`rocx run --path /admin/jobs`), it is drawn from the app as the other pages are.
+  A link between it and the app's own pages opens the system's browser, without the app's session.
 - **An app with no server** (`--no-server`, Android's and iOS's) has the address `none`,
   which rocx-native makes `nav::NO_SERVER` (`http://no-server.invalid`): a request is answered at
   once with "this app has no server", with no thread and no network. examples/rack keeps its data
@@ -790,7 +794,8 @@ custom elements is the app's own Kotlin, its "phone halves".
   CSS); the focused field is scrolled above the keyboard, clear of a bar fixed to the screen's top or bottom. A `<textarea>` is its `rows` tall unless CSS
   says. `date`, `time`, `datetime-local` and `month` open the system's date and time pickers, write
   HTML's formats (`2026-11-28T17:45`) and show the phone's locale's. A `<select>` shows its chosen
-  option's label as its CSS draws it, with an arrow at its end, and a tap opens the phone's list of its options (`<optgroup>`
+  option's label as its CSS draws it, with an arrow at its end where its width leaves room
+  for one (a select whose CSS gives it no width is as wide as the chosen label, and shows none), and a tap opens the phone's list of its options (`<optgroup>`
   headings, disabled options shown but not chosen); a choice is its `input` then `change`.
   Checkboxes and radios are the platform's views, drawn as a browser draws them (D-141's
   `ControlDrawable`: as big as their box, a light or dark face, `accent-color` once checked;
@@ -830,7 +835,9 @@ custom elements is the app's own Kotlin, its "phone halves".
   ```
 
   `rocx build --android` builds the folder into the app's APK with the shell, and lists its halves
-  (`AppHalves.kt`: each `object <Name> : ElementHalf("<tag>")`); the dev client has none. A half is
+  (`AppHalves.kt`: each `object <Name> : ElementHalf("<tag>")`); the dev client loads them too (above).
+  A file of them starts with a `package` of the app's own (`package com.example.acme`) and imports
+  what it uses from `dev.rocx.phone`. A half is
   told of every event on its element and inside it, as its script's listeners on the element are
   (the engine's dispatch, `Platform::element`: the event, the element it happened on, its value: a
   file input's files, a field's text), and does what the script does with the `Element` it is given:
@@ -1106,8 +1113,8 @@ a document, in the order of the root layout, which the build writes beside the t
 line each, an address, a tab and its `media`). Any other stylesheet (one whose address isn't written in
 the markup, another site's, the dev client's, one a newer server added) is
 asked of the server as a browser asks for it, its first frame waiting, and parsed once for its
-text. `@media` is kept with its rules and answered for the screen at hand, so a rotation, the dark
-scheme or the phone's "remove animations" parse nothing again. What a phone ignores of the
+text. `@media` is kept with its rules and answered for the screen at hand, so a rotation
+or the phone's "remove animations" parses nothing again. What a phone ignores of the
 stylesheet is printed at build time, by the `.rocx` file (and component) its rule is in.
 
 **Selectors**: type, class, id, `*`, attributes (`[x]`, `=`, `~=`, `|=`, `^=`, `$=`, `*=`, ` i`), all
@@ -1123,7 +1130,7 @@ match nothing; other pseudo-elements
 UA sheet's whatever they weigh (`:where()` too), specificity, order, `!important`, the `style`
 attribute; shorthands expanded after `var()`; inheritance (a unitless
 `line-height` inherited as a number, an `em` one as px). At-rules: `@media` (width, height,
-orientation, colour scheme, reduced motion, hover and pointer as a phone's), `@supports`, `@layer`
+orientation, colour scheme (always light so far), reduced motion, hover and pointer as a phone's), `@supports`, `@layer`
 (its rules in place), `@container` (against the nearest size container's width as last laid out, the
 screen's before that: a container whose width changes has the screen projected again). Values: px, rem, em, %, vw/vh and
 their `s`/`l`/`d` kin, vmin/vmax, ch, ex, pt…, `calc()`, `min()`, `max()`, `clamp()` (kept as an
@@ -1193,7 +1200,9 @@ phones yet: ignored`, in logcat and, at build time, by `rocx build` (`phone: …
 build: the user's answer to question 1. Not warned of, as a phone has no use for them: `cursor`,
 `user-select`, scrollbars, `will-change` and the like. `transition`, `animation` and `@keyframes` run
 (D-142, above: Motion, keys and presses); a keyframe's property that doesn't move on a phone is
-warned of.
+warned of. Nor is there a warning for a property the phone reads but does nothing with (`float`,
+`text-indent`, `vertical-align`, `hyphens`, `overflow-wrap`), or for a value it can't draw (a
+`background-image: url()`, a `clip-path` shape, a repeating gradient): Gaps, below, lists them.
 
 Compared with Chromium at 412 px (`--es snapshot <ms>` saves the whole page as the phone draws it,
 at twice its CSS px, to the app's external files, `page.png`): a large app's landing page (5,856 px
@@ -1328,7 +1337,12 @@ against the old step (kotlinc and R8 over the shell, the halves and Kotlin's lib
    `clip-path` but `inset(50%)`, `background-image: url()`, more than one outer `box-shadow` (the
    first is drawn), `text-shadow`, `text-indent`, `hyphens`, `overflow-wrap: normal` (Android breaks
    a word that doesn't fit) and a `:has()` left of a rule's subject reprojecting all its element
-   holds.
+   holds. Drawn more simply than in a browser: a percentage radius is of the box's shorter side, and
+   a radius with a `/` isn't an ellipse; `border-style: double` is solid; a repeating gradient is
+   drawn once, and `background-size` and `background-position` aren't applied; an underline is
+   plain whatever its style and colour; `list-style-type`'s numerals are decimal; `<sup>` and `<sub>`
+   aren't raised or lowered; a tab in a `<pre>` is one space; a `<summary>` has no triangle;
+   a disabled button or field isn't greyed; `ch` and `ex` are half an `em`.
 4. **CSS at build time** (D-156). The app's stylesheet is a table in the APK, its warnings printed
    at build time by file and component. Not yet: the line in the `.rocx` file (the stylesheet marks
    each file's `<style>`s, not their lines), `rocx check --android`, and the dev client's builds

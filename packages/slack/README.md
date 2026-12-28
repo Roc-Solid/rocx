@@ -13,12 +13,15 @@ handler, the client, Markdown as Slack's mrkdwn, the modules, and `example/`, Ac
 
 ## Installing it
 
-Name the package in the app's header, with the four it uses, and list its plugin with the handler:
+Name the package in the app's header, with packages/chat where the handler imports `chat.Chat` (the
+others it uses, it names itself), and list its plugin with the handler:
 
 ```roc
-app [program] { chat: "../packages/chat/main.roc", crypto: "../packages/crypto/main.roc", pf: platform "../server/platform/main.roc", slack: "../packages/slack/main.roc", tools: "../packages/tools/main.roc", websocket: "../packages/websocket/main.roc" }
+app [program] { chat: "../packages/chat/main.roc", pf: platform "../server/platform/main.roc", slack: "../packages/slack/main.roc" }
 
 import slack.Slack
+import Generated/App
+import Helpdesk
 
 program = App.program({
     init!: |_started| Ok({}),

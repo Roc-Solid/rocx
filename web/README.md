@@ -666,7 +666,7 @@ a value read from what changes, the call becomes a hole of its own
 That is a choice (D-053). To be patched in place, as Solid patches a component, a pure component
 would have to take getters and read them in its holes. A pure function can't call them, and
 `Html.to_str` can't run them, so every call from plain Roc (an `expect`'s
-`Html.to_str(Avatar.view({ name }))`, an email's HTML) would break. A pure component that reads a
+`Html.to_str(Avatar.view({ name: name }))`, an email's HTML) would break. A pure component that reads a
 prop in its body (examples/journal's do) would be made anew anyway. Solid's way is still there:
 a `view!` is kept and patched, and a pure component may take an accessor (`left! : () => U64`)
 that its holes read, which keeps it (examples/quiz's `Countdown`). Made anew, a pure component
@@ -1148,7 +1148,7 @@ the result or the refusal (server/README.md, "Plain forms and the flash").
 ### Channels (D-020)
 
 ```roc
-create_effect!(|| org!(), |org| Endpoint.subscribe!(Api.channel_org_org_news({ org }), heard!))
+create_effect!(|| org!(), |org| Endpoint.subscribe!(Api.channel_org_org_news({ org: org }), heard!))
 ```
 
 `Endpoint.subscribe!` subscribes to a route's `channel!` (server/README.md, "Channels") until the
@@ -2103,7 +2103,8 @@ its `<NoHydration>`s. `just test-site` runs them, and `just test-web` this platf
   site 493.5 against 368.3), and 12 KB more since the engine is built for speed in it (D-205:
   hello's wasm 143.6 KB with brotli, where built for size it is 131.4). On 2026-12-04 hello's wasm
   is 144.9 KB with brotli (509.7 KB raw): 3.7 KB less than the day before, as the engine no longer
-  formats anything with `Debug` in a browser. A pass of Binaryen's `wasm-opt` over a release's wasm
+  formats anything with `Debug` in a browser. On 2026-12-28 it is 144.7 KB with brotli in two files, the
+  engine's 121.1 and the app's own 23.6 (D-279, D-284). A pass of Binaryen's `wasm-opt` over a release's wasm
   (`-Oz`, `-O3`; hello's and the docs site's) takes 0.3% off, so `rocx build` runs none.
   js-framework-benchmark's run of 2026-12-27, beside the other frameworks: CPU 1.48x the fastest, the
   page's download 174 KB with brotli (the engine 128 of it, kept from one deploy to the next), and ready

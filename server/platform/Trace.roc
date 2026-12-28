@@ -15,7 +15,7 @@ import Host
 ##
 ## ```roc
 ## Trace.baggage!([{ name: "enduser.id", value: Text(member.id) }])
-## made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(List.len(lines).to_i64()) }], || Invoices.make!(order))
+## made = Trace.span!("invoice", [{ name: "invoice.lines", value: Int(List.len(lines).to_i64_wrap()) }], || Invoices.make!(order))
 ## ```
 ##
 ## A span's attributes are a list of `{ name, value }`, each a name (OpenTelemetry's are dotted:

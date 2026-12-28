@@ -229,7 +229,7 @@ bin/rocx test examples/notes                  # the expects, then the tests in t
 node --test 'examples/notes/test/*.test.mjs'
 ```
 
-- **76 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
+- **77 `expect`s** in the app's modules: `Token.roc` (shapes, the hash being SHA-256's, the hint,
   names), `Note.roc` (titles, bodies, tags, the search box's `#tags`, snippets' marks, dates, what a
   body reads as, appending), `Store.matching` (a search box's words as an FTS5 query),
   `Address.roc`, the editor's word count, `NoteCard` and `Topbar` rendered and read
@@ -308,8 +308,7 @@ unticked checkbox, the app's public address, a plain form's flash, guard's refus
 
 1. **A tool call is a second request.** A tool made from an endpoint is sent through the
    endpoint's route, in-process, with the MCP request's token (D-103), so the API's middleware
-   (`api`) reads the token again for each call, and each call shows on the log beside the MCP
-   request.
+   (`api`) reads the token again for each call.
 2. **Every field of a tool's arguments is required** (the MCP page's [Limits](https://roc-solid.github.io/ecosystem/mcp#limits)), so an agent sends
    `"tags": []` to `create_note`. The search box's `#tag` syntax keeps `search_notes` to one field.
 3. **guard's Content-Security-Policy refuses the OpenAPI page**, which loads Scalar from jsDelivr.

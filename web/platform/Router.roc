@@ -142,7 +142,7 @@ Router := [].{
 	##
 	##     adds = use_action!(Api.post_members({}))
 	##     <form method="post" action={adds.url()}>…</form>
-	##     <button on:click={|| adds.send!({ email })}>Add</button>
+	##     <button on:click={|| adds.send!({ email: email })}>Add</button>
 	##
 	## The runtime sends a `method="post"` form whose `action` is one of the app's endpoints with
 	## `fetch`, and the page stays, whether a component has its action or not (D-095, D-118): the

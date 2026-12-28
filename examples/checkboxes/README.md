@@ -129,9 +129,9 @@ node --test 'examples/checkboxes/test/*.test.mjs'   # over HTTP and the channel,
 
 ## How fast
 
-Measured in Chromium at 1920 by 1080 (2,560 boxes on the page) when the app was built, each flush
-timed: a change heard from the server takes about 2.5 ms to show, a scroll of five rows about
-8.5 ms, and a click about 3.5 ms.
+Measured on 2026-12-28 in Chromium at 1920 by 1080 (2,560 boxes on the page), on a release build
+and an Apple M6, 200 of each: a change heard from the server is in the page about 3.4 ms after it
+arrives, and the page's code runs for about 5 ms at a scroll of five rows and about 4 ms at a click.
 
 ## What it asked of the platform
 

@@ -46,7 +46,8 @@ runs, so the feeds and the sitemap name the public address.
 
 - **`/`** sends you to `/en` or `/pl`, whichever your browser asks for first (`Accept-Language`).
 - **`/en`** is the latest writing, newest first, four posts to a page (`/en/page/2`, `/en/page/3`).
-  Each post is a card with its cover, day, reading time, writer, summary and tags. The masthead has
+  Each post is a card with its day, reading time, writer, summary and tags, and its cover when it
+  has one. The masthead has
   the sections, a search form and the language switcher. The footer links the feed, the JSON API's
   page and the sitemap.
 - **A post** (`/en/posts/slow-bread`) shows its tags, title, summary, writer, day and reading time,
@@ -70,8 +71,8 @@ runs, so the feeds and the sitemap name the public address.
   `/api/posts/en/slow-bread` (one post, with its HTML and table of contents), and `/openapi.html`
   (the API in Scalar) beside `/openapi.json`.
 - **Light and dark** follow the system. Printing gives black on white: the reading column alone,
-  without the masthead's controls, the reactions or the table of contents, and with each link's
-  address written after it.
+  without the masthead's controls, the reactions or the table of contents, and with the address of
+  each link in the text written after it.
 
 The 19 posts were written for this example: 10 in English and 9 in Polish, eight of them
 translations. They cover sourdough timings, pocket notebooks, shell scripts, tide tables, night
@@ -110,7 +111,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 | Pages rendered by the server alone: everything but the islands is inside `<NoHydration>`, so the posts and the Markdown parser stay out of the browser's wasm. A post's `<Title>` is set from inside it | every page in [`routes/`](routes), [`routes/+layout.rocx`](routes/+layout.rocx) |
 | Island 1, search as you type: a memo of the JSON API's answer (`posts!`), a signal (what is typed, starting from the address's `q`: `use_search_params!`, read once in `untrack!`) and a memo (the results). The server reads the API as it renders the page and carries the answer in it, so typing asks the server nothing. The results reuse the server's pure `PostCard` | [`Ui/SearchBox.rocx`](Ui/SearchBox.rocx), [`Search.roc`](Search.roc), [`Ui/PostCard.rocx`](Ui/PostCard.rocx) |
 | Island 2, reactions. A click posts its form (`use_action!`) and shows at once: the counts shown are the server's (`counts.send!({})`, its refusal a value: a post without counts shows nothing), in an optimistic store (`create_optimistic_store!`, D-181): each toggle is written as a guess of its own over them as it is sent (`on_submit!`, `Reaction.apply`), and a refused one goes back at once while the others on their way stay. Refusals show (`refused!`), and can be dismissed. A toggle says which way it goes (`{ kind, on }`, `on` a `Bool`), so sending it twice is sending it once, and a guess applied again to counts read after the server has it changes nothing. Each button is a plain form, whose fields (`on=true`) are read by the same type (D-038); the runtime sends it, and without JavaScript the browser does | [`Ui/ReactionBar.rocx`](Ui/ReactionBar.rocx), [`Reaction.roc`](Reaction.roc) |
-| Images as `<img enhanced:src>` (D-125): for a photo the server makes smaller WebP copies and writes their `srcset`; the journal's pictures are SVGs, which keep their `src`. The mark and a post's cover load first (`loading="eager"`, `fetchpriority="high"`); the cards' and the posts' own images load lazily | [`Ui/Masthead.rocx`](Ui/Masthead.rocx), [`Ui/Article.rocx`](Ui/Article.rocx), [`Ui/PostCard.rocx`](Ui/PostCard.rocx), [`Ui/Prose.rocx`](Ui/Prose.rocx) |
+| Images as `<img enhanced:src>` (D-125): for a photo the server makes smaller WebP copies and writes their `srcset`; the journal's pictures are SVGs, which keep their `src`. The mark isn't loaded lazily (`loading="eager"`), and a post's cover loads first (`fetchpriority="high"`); the cards' and the posts' own images load lazily | [`Ui/Masthead.rocx`](Ui/Masthead.rocx), [`Ui/Article.rocx`](Ui/Article.rocx), [`Ui/PostCard.rocx`](Ui/PostCard.rocx), [`Ui/Prose.rocx`](Ui/Prose.rocx) |
 | Pure `view` components (cards, lists, the article) and effectful `view!` ones (the islands, and `NotFound`, which sets the status) | [`Ui/`](Ui) |
 | Stories for the components, at `/__rocx/stories` in a dev build | `<story>` in [`Ui/*.rocx`](Ui) |
 | Scoped styles for each component; the tokens and base styles in `static/journal.css` (light and dark); a print stylesheet (`static/print.css`, and `@media print` in the components) | [`Ui/*.rocx`](Ui), [`static/`](static) |
@@ -123,7 +124,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 | A typed JSON API of posts, with its OpenAPI document and Scalar page, two route files of the app's (D-116): `OpenApi.document_route(request, Api.openapi)` and `OpenApi.page_route(request, Scalar)`. Each handler's `##` comment is its description, starting with its method and path (`## GET /api/posts: …`); the document lists the redirect, the feeds and the sitemap too. The query's fields are read with `Server.form_fields(request.query)` | [`routes/api/posts/`](routes/api/posts), [`Listing.roc`](Listing.roc), [`routes/openapi.json/+server.roc`](routes/openapi.json/+server.roc), [`routes/openapi.html/+server.roc`](routes/openapi.html/+server.roc) |
 | `Kv` with atomic operations: counters (`increment!`), a reader's mark that only one request can set (`add!`) or take back (`take!`), and seeding that is safe to repeat (`add!` of each counter's seed) | [`Reactions.roc`](Reactions.roc) |
 | A middleware around every request (`routes/+middleware.roc`): the `reader` cookie, given on a first page, in every handler's `context`; writes from other sites are refused by the platform | [`Middlewares.roc`](Middlewares.roc), [`routes/+middleware.roc`](routes/+middleware.roc) |
-| packages/guard: security headers (a CSP) on every answer, and a rate limit on sending reactions (20 a minute a reader, then 429 with `Retry-After`), its counts in `Kv`. The limit is the reactions' directory's middleware (its `+middleware.roc`: `middleware = Middlewares.reactions_limit`) | [`Middlewares.roc`](Middlewares.roc), [`routes/api/posts/[lang]/[slug]/reactions/+middleware.roc`](routes/api/posts/[lang]/[slug]/reactions/+middleware.roc) |
+| packages/guard: security headers (a CSP, which only reports under `--dev`) on every answer but the static files', which the server sends before any middleware, and a rate limit on sending reactions (20 a minute a reader, then 429 with `Retry-After`), its counts in `Kv`. The limit is the reactions' directory's middleware (its `+middleware.roc`: `middleware = Middlewares.reactions_limit`) | [`Middlewares.roc`](Middlewares.roc), [`routes/api/posts/[lang]/[slug]/reactions/+middleware.roc`](routes/api/posts/[lang]/[slug]/reactions/+middleware.roc) |
 
 ## Test it
 
@@ -131,7 +132,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/j
 just examples journal                            # build, check, check the SQL, run the expects and the tests
 just examples-release journal                    # as deployed: rocx build, then the node tests against a server built for speed
 bin/rocx check examples/journal                  # type-check both programs
-bin/rocx test examples/journal                   # the expects, then the HTTP tests in test/*.roc
+bin/rocx test examples/journal                   # the expects, the HTTP tests in test/*.roc, each story's page
 node --test 'examples/journal/test/*.test.mjs'   # browser, content
 ```
 
@@ -192,7 +193,8 @@ what the journal does about it:
    (`Ui/NotFound.rocx`). Pure callers, such as `Listings.missing`, still write `<NotFound … />`,
    and rocx wraps it.
 2. **guard's CSP refuses the OpenAPI page**, which loads Scalar from jsDelivr.
-   `Middlewares.security` leaves `/openapi.html` out; every other answer has the headers.
+   `Middlewares.security` leaves `/openapi.html` out; every other page's and endpoint's answer has
+   the headers.
 3. **`node --test examples/journal/test/` fails on Node 24**: it takes the directory as a module
    ("Cannot find module"). Use the glob, `node --test 'examples/journal/test/*.test.mjs'`.
 4. **Roc, met on the way:**

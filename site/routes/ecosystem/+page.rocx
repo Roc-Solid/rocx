@@ -98,7 +98,9 @@ view! = |_|
 				<li>
 					<strong>One function each.</strong> Options are one record, a nominal type whose optional fields
 					have defaults (<code>{"LimitOptions(c) := { name : Str, policy : RateLimit, key : Key(c), max_keys : U64 ?? 10_000 }"}</code>),
-					not a function and its <code>_with</code> or <code>_for</code> twin.
+					not a function and its <code>_with</code> or <code>_for</code> twin. A few such pairs are left
+					(<code>Audio.play_with!</code>, <code>Md.to_html_with</code>, <code>Intl</code>'s
+					<code>number_with</code>).
 				</li>
 				<li>
 					<strong>Errors</strong> are the refusals a caller acts on, each a tag

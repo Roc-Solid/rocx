@@ -244,7 +244,8 @@ view! = |_|
 				<li>
 					<strong>A phone's page errors.</strong> Android and iOS draw the pages as native views, with no
 					JavaScript, so the page's script doesn't run there. The server's half reports a phone's requests
-					as it does a browser's: its 5xx answers, <code>capture!</code> and failed jobs.
+					as it does a browser's: its 5xx answers, <code>capture!</code> and failed jobs. Of its page views,
+					it counts the page the app opens at alone: the app draws the next ones with no request for them.
 				</li>
 			</ul>
 

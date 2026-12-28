@@ -21,7 +21,9 @@ an app sees it), and list its plugin:
 ```roc
 app [program] { auth: "../packages/auth/main.roc", pf: platform "../server/platform/main.roc", stripe: "../packages/stripe/main.roc" }
 
+import auth.Auth
 import stripe.Stripe
+import Generated/App
 
 program = App.program({
     init!: |_started| Ok({}),
@@ -64,5 +66,21 @@ The rest, with their types, are in the page's
 [Its API](https://roc-solid.github.io/ecosystem/stripe#api): `checkout!`, `checkout_session!`,
 `portal!`, `price!`, `card!`, `invoices!`, `cancel!`, `keep!`, `card_portal!`, `webhook_route!`,
 `post!`, `get!` and `post_with!`.
+
+## On a phone
+
+The package runs on the server, so an Android app of the same pages needs nothing more. What a person
+sees differs from a browser in one place, Checkout:
+
+- A plan's button sends its form from the app, and the redirect to Stripe's Checkout opens in the
+  phone's browser, outside the app. The app stays on the page it was on.
+- Once it is paid, or turned back from, Checkout goes to `success_url` or `cancel_url` in that browser, which
+  isn't signed in as the app is: a page for signed-in people, as the example's `/billing/done`, shows
+  the sign-in page there. The person goes back to the app themselves.
+- The webhook tells the server of the payment, so the app shows it the next time a page reads it
+  (`/account` opened, or back to the pricing page). A page that stayed open doesn't change by itself.
+
+So let `success_url` be a page anyone can open, which says that the payment went through and to go
+back to the app. Tried on Android with the tests' stand-in for Stripe, not with Stripe itself.
 
 `PROPOSALS.md` says what it waits on.

@@ -23,6 +23,7 @@ record). Nothing is copied into the app.
 app [program] { otel: "…/packages/otel/main.roc", pf: platform "…/server/platform/main.roc" }
 
 import otel.Otel
+import Generated/App
 
 program = App.program({
     init!: |started| Ok({ facts: started }),

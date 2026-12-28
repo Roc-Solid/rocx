@@ -251,7 +251,7 @@ view! = |_|
 					console shows it, and its jobs a stop cut short are queued again), and <code>Plugin("jobs")</code> in
 					its <code>needs</code>, so the jobs plugin starts first:
 					<Code
-						source={"deliver : Job.Kind(_, Input)\ndeliver = Job.define({ name: \"push.deliver\", attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))\n\nplugin = |{}| { name: \"push\", calls: [Job.call(deliver)], starts: [|_context| Job.adopt!(deliver)], needs: [Plugin(\"jobs\")], … }"}
+						source={"deliver : Job.Kind(_, Input)\ndeliver = Job.define({ name: \"push.deliver\", attempts: 5, timeout_ms: 60_000 }, |_context, input| deliver!(input))\n\nplugin : {} -> Plugin.Value(context)\nplugin = |{}| { name: \"push\", calls: [Job.call(deliver)], starts: [|_context| Job.adopt!(deliver)], needs: [Plugin(\"jobs\")], … }"}
 						numbers={Bool.False}
 					/>
 				</li>

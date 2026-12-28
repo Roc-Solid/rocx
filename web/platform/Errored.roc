@@ -8,7 +8,7 @@ Errored := [].{
 	## What failed inside an `<Errored>`, a value to match:
 	##
 	## - `Refused`: a read the server answered with something other than 200
-	##   (`Endpoint.read!`'s, `Api.get_note({ id }).read!()`): its method and URL, the status
+	##   (`Endpoint.read!`'s, `Api.get_note({ id: id }).read!()`): its method and URL, the status
 	##   (404 for a note that isn't there, 403, 500…) and why, the answer's text.
 	## - `Failed`: anything else, as text: no answer at all (offline), an answer that isn't the
 	##   type, a failure of the page's own (a context nothing provides, a crash).
