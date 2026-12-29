@@ -89,6 +89,6 @@ The stores, called in a component as `create_signal!` is (`components/Presence.r
 Presence has no script of its own: the stores and components are Roc on a route's channel, and
 rocx-native carries channels over the same live stream as a browser (`native/README.md`, D-140).
 So on Android and iOS a page joins its room, shows who is here and who is typing, and sees
-others' cursors. Two events a phone's shells don't send yet: `pointermove`, so `<LiveCursors>`'
-`on_move!` never runs and a phone sends no cursor of its own, and `visibilitychange`, so a phone in
+others' cursors. On Android a finger over `<LiveCursors>` sends its own (`pointermove`) until it scrolls the
+page, which it does as soon as it moves unless the area's CSS has a `touch-action`; iOS's shell doesn't send that yet. Neither phone sends `visibilitychange`, so a phone in
 the background stays `Online` until its stream ends (`Gone`) or the 75-second sweep.

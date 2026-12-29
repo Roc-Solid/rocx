@@ -76,7 +76,9 @@ few milliseconds a frame (`native/README.md`).
 `<CandleChart>` draws the same way: its candles are four paths, its range is a menu, and its
 interval's button and marks are buttons. Its width is measured (`on:viewport`), as in a browser.
 
-Pointing at a chart follows the pointer over its plot (`on:pointermove.point`), which rocx's phones
-don't have yet: there a chart shows what it shows with nothing pointed at.
+A finger points at a chart on Android as in a browser (above): a tap shows a point, bar or cell and
+keeps it, a finger moved across goes along them, and one moved up or down scrolls the page
+(`native/README.md`, Touches). Not yet: on iOS, where a chart shows what it shows with nothing pointed
+at; `<DonutChart>`'s slices and `<ScatterChart>`'s dots, on either phone.
 
 `<CandleChart>` zooms by the wheel (`on:wheel.turn`) and the arrow keys, which a phone has neither of: there the menu's ranges are the zoom, for now.

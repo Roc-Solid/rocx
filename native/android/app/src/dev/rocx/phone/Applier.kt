@@ -362,6 +362,8 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                     view.isClickable = false
                 }
             }
+            // A view that hears a finger's pointer events ([Touches]), with its `touch-action`.
+            "pointer" -> if (value.isEmpty()) Touches.pointers.remove(view) else Touches.pointers[view] = value
             // A scroll view whose scroll the app listens to (on:scroll, on:viewport): `scroll` with
             // `top,left` in dp, at most once a frame.
             "watch" -> if (value == "true") {
@@ -434,7 +436,7 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
                 val parts = value.split(" ").mapNotNull { it.toFloatOrNull() }
                 if (parts.size == 4) view.setPadding(px(parts[3]), px(parts[0]), px(parts[1]), px(parts[2])) else view.setPadding(0, 0, 0, 0)
             }
-            "untouchable" -> if (value == "true") view.setOnTouchListener { _, _ -> false }
+            "untouchable" -> if (value == "true") Touches.untouchable.add(view) else Touches.untouchable.remove(view)
             "sticky" -> {
                 val parts = value.split(" ")
                 if (parts.size == 2) stickies[id] = Pair(parts[0] == "top", parts[1].toFloatOrNull() ?: 0f) else {

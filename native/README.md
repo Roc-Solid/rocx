@@ -903,6 +903,15 @@ object Confirm : PageHalf() {
   half puts in a box of the page and that takes text (a web view, while a field of its page has the
   focus: Android's `onCheckIsTextEditor`) counts as a field too: the keyboard stays up for it, and a
   finger down off its box blurs it.
+- **A finger's pointer events** (`native/core/src/pointer.rs`), on Android: `on:pointerdown`,
+  `pointermove`, `pointerup`, `pointerenter`, `pointerleave`, `pointercancel` and `touchstart`, plain
+  or with `.point`, as a browser's touch gives them. The host marks the views that hear them
+  (`pointer`, with the element's `touch-action`), and `Touches.kt` tells it a finger's way over those
+  alone (`touch`: `down|move|up|cancel,x,y`), so nothing else pays for a move. Past the slop, a finger
+  that goes the way `touch-action` leaves to the browser (`pan-y`: up and down; with none, any way)
+  scrolls and the pointer is cancelled; going another way it is the pointer's until it is lifted. A
+  `<rect>` in an `<svg>` is found by its box; the other shapes don't hear a finger yet. A view with
+  `pointer-events: none` lets a finger through to what is under it. Not on iOS yet.
 - Tried with a large app's halves (in its repo): its zone cookie (days and times in the phone's zone,
   as Chromium's in the same zone), its header menus (closed by a tap outside, back and a choice; their
   links followed), `data-confirm` on a form and on a submit button (Cancel sends nothing), and its

@@ -568,6 +568,9 @@ Found by running every example and sample on 2026-12-28 (each seen happen; none 
 
 ### Phones
 
+- **A finger's pointer events on iOS**, as Android has them (`native/README.md`, "A finger's pointer
+  events"): its shell sends no `touch`, so a chart there can't be pointed at. On both phones, an
+  `<svg>`'s shapes other than `<rect>` don't hear a finger (`<DonutChart>`, `<ScatterChart>`).
 - **A pinch by touch** (D-227): `on:wheel.turn` is the wheel's alone, so `<CandleChart>` zooms on a
   phone and a touch screen only by its menu's ranges. Two pointers held and moved apart would be
   the same `Html.Turn`.

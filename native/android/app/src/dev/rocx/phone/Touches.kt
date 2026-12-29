@@ -14,8 +14,77 @@ import java.util.IdentityHashMap
  * the boxes above it doesn't hold the point, the gesture goes to the deepest such box itself, in its
  * own coordinates, which hands it down as usual. The same look tells the app's page halves which
  * element a finger came down on (`pointerdown`, [Pages.touched]).
+ *
+ * A finger on a view that hears a pointer ([pointers]: a chart's plot) is told to the host as it
+ * goes (`touch`: down, move, up, cancel), beside the gesture's usual way: a tap there is still a
+ * tap, and the host makes the page's `pointerdown`, `pointermove`… of it (native/core's
+ * pointer.rs). Once it moves past the slop, it either scrolls, as the element's `touch-action` lets
+ * it (`pan-y`: up and down), and the pointer is cancelled, or it is the pointer's until it is
+ * lifted, and nothing under it scrolls.
  */
 object Touches {
+    /** The views that hear a finger's pointer events, each with its `touch-action`: `auto`, `pan-x`, `pan-y`, `none`. */
+    val pointers = java.util.WeakHashMap<View, String>()
+
+    /** The views a finger goes through (`pointer-events: none`) to what is drawn under them. */
+    val untouchable: MutableSet<View> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+
+    /** The view of [pointers] the finger is on, with its id. */
+    private var pointing: View? = null
+    private var pointingId = 0L
+    /** Whether the gesture is the pointer's alone: past the slop, and not a scroll. */
+    private var taken = false
+
+    /** The place of `event` told to the host as `what`, in dp from the view's corner. */
+    private fun point(what: String, event: MotionEvent) {
+        val view = pointing ?: return
+        view.getLocationInWindow(at)
+        val density = view.resources.displayMetrics.density
+        val x = (event.x - at[0]) / density
+        val y = (event.y - at[1]) / density
+        if (what == "up" || what == "cancel") pointing = null
+        Rocx.send(pointingId, "touch", "$what,$x,$y")
+    }
+
+    /** The pointer's part of an event: whether the gesture is its alone, and goes nowhere else. */
+    private fun pointer(activity: Activity, event: MotionEvent): Boolean {
+        val had = taken
+        when (event.actionMasked) {
+            // A second finger is a pinch, never the pointer's.
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> point("cancel", event)
+            MotionEvent.ACTION_UP -> point("up", event)
+            MotionEvent.ACTION_MOVE -> {
+                val action = pointing?.let { pointers[it] }
+                if (action != null && !taken) {
+                    val across = kotlin.math.abs(event.x - downX)
+                    val along = kotlin.math.abs(event.y - downY)
+                    if (maxOf(across, along) > android.view.ViewConfiguration.get(activity).scaledTouchSlop) {
+                        val scrolls = when (action) {
+                            "none" -> false
+                            "pan-x" -> across > along
+                            "pan-y" -> along >= across
+                            else -> true
+                        }
+                        if (scrolls) {
+                            point("cancel", event)
+                        } else {
+                            taken = true
+                            // What had the gesture until now (a scroll view, a tap) lets go of it.
+                            val cancel = MotionEvent.obtain(event)
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            if (!forward(cancel)) activity.window.superDispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            forwarding = null
+                        }
+                    }
+                }
+                point("move", event)
+            }
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) taken = false
+        return had || taken
+    }
+
     /** The view the gesture under way goes to, past the boxes that don't hold it. */
     private var forwarding: View? = null
     private val at = IntArray(2)
@@ -64,6 +133,13 @@ object Touches {
                 downY = event.y
                 if (pressing != 0L) activity.window.decorView.postDelayed(press, android.view.ViewConfiguration.getTapTimeout().toLong())
                 if (found != null) forwarding = outside(found, x, y)
+                if (pointing != null) point("cancel", event)
+                taken = false
+                var hears = found
+                while (hears != null && hears !in pointers) hears = hears.parent as? View
+                pointing = hears
+                pointingId = hears?.let { ids[it] } ?: 0L
+                point("down", event)
                 // A finger down off the focused field blurs it and the keyboard goes, as in a phone's
                 // browser (a tap on another field moves the focus there instead). A view an app's half
                 // put in a box of the page may have a field of its own (a web view): a finger on that
@@ -93,6 +169,12 @@ object Touches {
             }
             MotionEvent.ACTION_CANCEL -> release(decor, 0)
         }
+        if (pointer(activity, event)) return true
+        return forward(event)
+    }
+
+    /** The event given to the view the gesture goes to ([forwarding]), in its own coordinates; false when there is none. */
+    private fun forward(event: MotionEvent): Boolean {
         val view = forwarding ?: return false
         view.getLocationInWindow(at)
         val local = MotionEvent.obtain(event)
@@ -114,7 +196,7 @@ object Touches {
             for (index in view.childCount - 1 downTo 0) hit(view.getChildAt(index), x, y, ids)?.let { return it }
         }
         // The layer (fixed views' place over the page) is as big as the screen: only what is on it counts.
-        if (ids[view] == null || view.tag == "rocx:layer" || !inside(view, x, y)) return null
+        if (ids[view] == null || view.tag == "rocx:layer" || view in untouchable || !inside(view, x, y)) return null
         // Cut off by a box above it that clips (a scroll view, `overflow: hidden`).
         var parent = view.parent
         while (parent is ViewGroup) {

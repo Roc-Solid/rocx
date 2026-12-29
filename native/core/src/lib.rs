@@ -34,6 +34,7 @@ pub mod media;
 pub mod motion;
 pub mod native;
 mod pages;
+mod pointer;
 pub mod svg;
 pub mod tls;
 pub mod updates;
@@ -881,6 +882,13 @@ pub fn event(id: u64, name: &str, value: &str) {
             && native::styles_active()
         {
             native::note(node, if value == "1" { "active:1" } else { "active:0" });
+            pump();
+        }
+        return;
+    }
+    // A finger on a view that hears a pointer (`pointer`), not a tap: pointer.rs.
+    if name == "touch" {
+        if engine::started() && pointer::touch(id, value) {
             pump();
         }
         return;

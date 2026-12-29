@@ -321,6 +321,30 @@ fn main() {
                 }
                 None => println!("no button says {value:?}"),
             },
+            // A finger on the first view that hears a pointer (or the `n`th, from 0):
+            // `touch:down,<x>,<y>[,<n>]`, dp from its corner (`move`, `up`, `cancel` too).
+            "touch" => {
+                let mut parts = value.split(',');
+                let (what, x, y) = (
+                    parts.next().unwrap_or(""),
+                    parts.next().unwrap_or("0"),
+                    parts.next().unwrap_or("0"),
+                );
+                let nth = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                let mut views: Vec<u64> = core::native::shown_views()
+                    .into_iter()
+                    .filter(|(_, view)| view.props.contains_key("pointer"))
+                    .map(|(id, _)| id)
+                    .collect();
+                views.sort_unstable();
+                match views.get(nth) {
+                    Some(id) => {
+                        println!("touch {value} (#{id}, {:?})", core::native::frame_of(*id));
+                        core::event(*id, "touch", &format!("{what},{x},{y}"));
+                    }
+                    None => println!("no view hears a pointer"),
+                }
+            }
             "type" => match find("input", None) {
                 Some(id) => {
                     println!("type {value:?} (#{id})");

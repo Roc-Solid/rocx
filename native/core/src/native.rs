@@ -60,6 +60,7 @@ use crate::motion::{
     self, Animation, Easing, Fill, Keyframe, Kind as Moving, Motion, Timing, Track,
 };
 use crate::nav;
+use crate::pointer;
 use crate::svg;
 use crate::values::{self, Ctx, Length};
 use std::cell::RefCell;
@@ -1383,6 +1384,14 @@ impl<'a> Projection<'a> {
         if self.clickable(node, &tag) {
             view.props.insert("click".into(), "true".into());
         }
+        // A finger's pointer events (pointer.rs), on the element or in its `<svg>`: how a finger
+        // may scroll from it (`touch-action`).
+        if pointer::heard(self.engine, node)
+            || (view.kind == "svg" && !self.pointed_shapes(node).is_empty())
+        {
+            let action = self.touch_action(node, &computed);
+            view.props.insert("pointer".into(), action);
+        }
         // What a keyboard's Tab reaches (D-142): links, buttons, summaries, what has a `tabindex`.
         if matches!(view.kind, "box" | "text") && self.focusable(node, &tag) {
             view.props.insert("focusable".into(), "true".into());
@@ -1556,6 +1565,42 @@ impl<'a> Projection<'a> {
                     || (tag == "a" && self.dom.attr(node, "href").is_some())
             }
         }
+    }
+
+    /// The `<rect>`s of an `<svg>` that hear a finger themselves, in drawing order.
+    fn pointed_shapes(&self, svg: NodeId) -> Vec<NodeId> {
+        pointed_shapes(self.engine, svg)
+    }
+
+    /// Which way a finger on the element scrolls rather than points (`touch-action`): `pan-x`,
+    /// `pan-y`, `none`, or `auto` for either. An `<svg>`'s is its first listening shape's, when it
+    /// has none of its own.
+    fn touch_action(&mut self, node: NodeId, computed: &Rc<Computed>) -> String {
+        let mut said = computed.get("touch-action").map(str::to_string);
+        if said.is_none()
+            && let Some(&shape) = self.pointed_shapes(node).first()
+        {
+            let mut above = Vec::new();
+            let mut at = self.dom.nodes[shape].parent();
+            while let Some(up) = at.filter(|up| *up != node) {
+                above.push(up);
+                at = self.dom.nodes[up].parent();
+            }
+            let mut styles = computed.clone();
+            for up in above.into_iter().rev().chain([shape]) {
+                styles = Rc::new(self.compute(up, &styles));
+            }
+            said = styles.get("touch-action").map(str::to_string);
+        }
+        let said = said.unwrap_or_default();
+        let has = |word: &str| said.split_whitespace().any(|each| each == word);
+        match (has("pan-x"), has("pan-y")) {
+            (true, false) => "pan-x",
+            (false, true) => "pan-y",
+            (false, false) if has("none") || has("pinch-zoom") => "none",
+            _ => "auto",
+        }
+        .to_string()
     }
 
     /// Whether a tap on the element goes to it: a link, a button, a label, a summary, or an
@@ -4764,6 +4809,113 @@ pub fn page_box(id: u64) -> Option<[f32; 4]> {
     })
 }
 
+/// The `<rect>`s under an `<svg>` that hear a finger themselves (pointer.rs), in drawing order.
+fn pointed_shapes(engine: &Engine, svg: NodeId) -> Vec<NodeId> {
+    fn walk(engine: &Engine, node: NodeId, out: &mut Vec<NodeId>) {
+        for child in engine.dom.children(node) {
+            match engine.dom.tag(child) {
+                Some("rect") if pointer::heard(engine, child) => out.push(child),
+                Some(_) => walk(engine, child, out),
+                None => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(engine, svg, &mut out);
+    out
+}
+
+/// A `<rect>`'s box in its `<svg>`'s view, `size` big: through the `transform`s above it, then the
+/// viewBox, fitted and centred as the drawing is (`xMidYMid meet`).
+fn shape_box(dom: &Dom, svg: NodeId, shape: NodeId, size: (f32, f32)) -> [f32; 4] {
+    let number = |name: &str| {
+        dom.attr(shape, name).and_then(|value| svg::numbers(value).first().copied()).unwrap_or(0.0)
+    };
+    let mut matrix = svg::Matrix::IDENTITY;
+    let mut at = Some(shape);
+    while let Some(node) = at.filter(|node| *node != svg) {
+        if let Some(transform) = dom.attr(node, "transform") {
+            matrix = svg::transform(transform).then(matrix);
+        }
+        at = dom.nodes[node].parent();
+    }
+    if let Some([x, y, w, h]) = dom.attr(svg, "viewBox").and_then(svg::view_box)
+        && w > 0.0
+        && h > 0.0
+    {
+        let scale = (size.0 / w).min(size.1 / h);
+        let (left, top) = ((size.0 - w * scale) / 2.0, (size.1 - h * scale) / 2.0);
+        matrix =
+            svg::Matrix([scale, 0.0, 0.0, scale, left - x * scale, top - y * scale]).then(matrix);
+    }
+    let (x, y, w, h) = (number("x"), number("y"), number("width"), number("height"));
+    let [a, b, c, d, e, f] = matrix.0;
+    let corners = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)]
+        .map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+    let least = |pick: fn(&(f32, f32)) -> f32| corners.iter().map(pick).fold(f32::MAX, f32::min);
+    let most = |pick: fn(&(f32, f32)) -> f32| corners.iter().map(pick).fold(f32::MIN, f32::max);
+    let (left, top) = (least(|at| at.0), least(|at| at.1));
+    [left, top, most(|at| at.0) - left, most(|at| at.1) - top]
+}
+
+/// What a finger at `at` (dp, from view `id`'s corner) came down on: the last drawn `<rect>` there
+/// that listens in an `<svg>`, else the view's element.
+pub fn pointed(id: u64, at: (f32, f32)) -> Option<NodeId> {
+    let node = node_of(id)?;
+    let frame = frame_of(id)?;
+    engine::with(|engine| {
+        if engine.dom.tag(node) != Some("svg") {
+            return Some(node);
+        }
+        let within = |on: [f32; 4]| {
+            at.0 >= on[0] && at.1 >= on[1] && at.0 < on[0] + on[2] && at.1 < on[1] + on[3]
+        };
+        let shapes = pointed_shapes(engine, node);
+        let found = shapes
+            .into_iter()
+            .rev()
+            .find(|&shape| within(shape_box(&engine.dom, node, shape, (frame[2], frame[3]))));
+        Some(found.unwrap_or(node))
+    })
+}
+
+/// `target` and the elements it is in that hear a pointer, the innermost first, each with its box
+/// from view `id`'s corner (as laid out: a scroll view between them isn't counted).
+pub fn pointer_path(id: u64, target: NodeId) -> Vec<(NodeId, [f32; 4])> {
+    let (Some(view), Some(frame), Some(page)) = (node_of(id), frame_of(id), page_box(id)) else {
+        return Vec::new();
+    };
+    let heard: Vec<(NodeId, Option<[f32; 4]>)> = engine::with(|engine| {
+        let mut out = Vec::new();
+        let mut at = Some(target);
+        let mut inside = target != view;
+        while let Some(node) = at {
+            if node == view {
+                inside = false;
+            }
+            if pointer::heard(engine, node) {
+                let own = inside.then(|| shape_box(&engine.dom, view, node, (frame[2], frame[3])));
+                out.push((node, own));
+            }
+            at = engine.dom.nodes.get(node).and_then(|node| node.parent());
+        }
+        out
+    });
+    heard
+        .into_iter()
+        .filter_map(|(node, own)| {
+            let on = match own {
+                Some(own) => own,
+                None => {
+                    let [x, y, w, h] = page_box(native_id(node))?;
+                    [x - page[0], y - page[1], w, h]
+                }
+            };
+            Some((node, on))
+        })
+        .collect()
+}
+
 /// The views shown now, by id (the Mac runner's, to find one to tap).
 pub fn shown_views() -> std::collections::HashMap<u64, Rc<View>> {
     SHOWN.with(|shown| {
@@ -5579,6 +5731,26 @@ mod tests {
             Some("#ff00ff00"),
             "taken again as it was"
         );
+    }
+
+    #[test]
+    fn a_shape_is_found_where_its_drawing_puts_it() {
+        // A chart's plot: 640 by 320 drawn in a view 320 wide and 200 high, so half as big and
+        // centred, 20 from the top (pointer.rs).
+        let mut dom = Dom::new(false);
+        let root = dom.root;
+        let rect: &[(&str, &str)] =
+            &[("x", "40"), ("y", "16"), ("width", "560"), ("height", "272")];
+        let group = Make::El(
+            "g",
+            &[("transform", "translate(20 0)")],
+            vec![Make::El("rect", rect, vec![])],
+        );
+        build(&mut dom, root, &Make::El("svg", &[("viewBox", "0 0 640 320")], vec![group]));
+        let svg = dom.children(root).next().unwrap();
+        let group = dom.children(svg).next().unwrap();
+        let shape = dom.children(group).next().unwrap();
+        assert_eq!(shape_box(&dom, svg, shape, (320.0, 200.0)), [30.0, 28.0, 280.0, 136.0]);
     }
 
     #[test]

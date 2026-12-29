@@ -4649,7 +4649,8 @@ fn fill_unordered(
             // `on:pointermove.point`: its handler given where the pointer is
             // over the element, `x,y` in thousandths; a browser measures it and fires `pt:<event>` on
             // the element alone (the batch's points). `on:wheel.turn` (D-227) is one of these, named
-            // `turn`: the wheel's turn after the place. A phone has no pointer to say either.
+            // `turn`: the wheel's turn after the place. A phone says a finger's place (rocx-native's
+            // pointer.rs) and no turn.
             "pt" if !POINT => {
                 with(|engine| left_out(engine, "point", "pointer handlers (on:<event>.point)"))
             }
