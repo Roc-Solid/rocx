@@ -845,7 +845,8 @@ custom elements is the app's own Kotlin, its "phone halves".
   page's `on:<event>.value` handlers read, as the script's `this.value` and `dispatchEvent`), asks the
   app's server (`fetch`: the host's HTTP client, the app's cookies and origin, answered on the main
   thread), loads the page again (`reload`), and uses the phone (`Phone.copy`, the clipboard;
-  `Phone.say`; `Phone.files`, a change's files as files). `Browser.call!("clipboard.write", { text })`
+  `Phone.say`; `Phone.files`, a change's files as files; `Phone.ask`, another app's screen opened for
+  its answer, as the speech dialog's). `Browser.call!("clipboard.write", { text })`
   is the shell's own. Tried with a large app's halves of its upload and copy elements: images and a
   video chosen in the photo picker went to its endpoints (their sizes in pixels and lengths read with
   `BitmapFactory` and `MediaMetadataRetriever`) and showed in its compose form, its profile picture

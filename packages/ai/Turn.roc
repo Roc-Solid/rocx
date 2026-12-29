@@ -17,6 +17,7 @@ Turn := {
 	category : Str,
 	usage : Usage,
 	attempts : List({ kind : Str, model : Str, usage : Usage }),
+	searches : U64,
 }.{
 	is_eq : _
 
@@ -38,7 +39,7 @@ Turn := {
 
 	## A turn before its first event.
 	start : Turn
-	start = { id: "", model: "", blocks: [], stop: "", category: "", usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, attempts: [] }
+	start = { id: "", model: "", blocks: [], stop: "", category: "", usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, attempts: [], searches: 0 }
 
 	## The turn after one more event (its data), and what to pass on. An `error` event is `Failed`,
 	## with the error's type (`overloaded_error`) and message.
@@ -83,6 +84,15 @@ Turn := {
 							}
 							Ok(String("thinking_delta")) => quiet({ ..turn, blocks: replaced(turn.blocks, index, { ..block, thinking: Str.concat(block.thinking, text_at(delta, "thinking")) }) })
 							Ok(String("signature_delta")) => quiet({ ..turn, blocks: replaced(turn.blocks, index, { ..block, signature: Str.concat(block.signature, text_at(delta, "signature")) }) })
+							# What a text cites (a web search's sources), kept: the next turn sends it back.
+							Ok(String("citations_delta")) => {
+								cited =
+									match object(block.start).get("citations") {
+										Ok(Array(before)) => before
+										_ => []
+									}
+								quiet({ ..turn, blocks: replaced(turn.blocks, index, { ..block, start: with_field(block.start, "citations", Array(cited.append(delta.get("citation") ?? Null))) }) })
+							}
 							Ok(String("input_json_delta")) => quiet({ ..turn, blocks: replaced(turn.blocks, index, { ..block, json: Str.concat(block.json, text_at(delta, "partial_json")) }) })
 							_ => quiet(turn)
 						}
@@ -104,7 +114,7 @@ Turn := {
 						_ => turn.stop
 					}
 				details = delta.get("stop_details") ?? (event.get("stop_details") ?? Null)
-				quiet({ ..turn, stop: stop, category: text_at(details, "category"), usage: counted(turn.usage, event.get("usage") ?? Null), attempts: attempts_in(event.get("usage") ?? Null) ?? turn.attempts })
+				quiet({ ..turn, stop: stop, category: text_at(details, "category"), usage: counted(turn.usage, event.get("usage") ?? Null), attempts: attempts_in(event.get("usage") ?? Null) ?? turn.attempts, searches: count_at((event.get("usage") ?? Null).get("server_tool_use") ?? Null, "web_search_requests") })
 			}
 			Ok(String("error")) => {
 				error = event.get("error") ?? Null
@@ -136,6 +146,10 @@ Turn := {
 	## What the turn cost.
 	usage_of : Turn -> Turn.Usage
 	usage_of = |turn| turn.usage
+
+	## How many web searches the API ran in it (`Ai.Request`'s `web_searches`), each paid for.
+	searches_of : Turn -> U64
+	searches_of = |turn| turn.searches
 
 	## The model that wrote it, as the API names it (a fallback's, when one took over).
 	model_of : Turn -> Str
@@ -384,6 +398,25 @@ expect {
 	]
 	match played(events) {
 		Ok({ turn, .. }) => Turn.stop_of(turn) == Refusal("cyber") and Turn.stopped(turn)
+		Err(_) => Bool.False
+	}
+}
+
+# A web search the API ran: its blocks and what the text cites go back as they came, and it is counted.
+expect {
+	events = [
+		"{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"server_tool_use\",\"id\":\"srvtoolu_1\",\"name\":\"web_search\",\"input\":{}}}",
+		"{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"tea\\\"}\"}}",
+		"{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"srvtoolu_1\",\"content\":[]}}",
+		"{\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"text\",\"text\":\"\",\"citations\":[]}}",
+		"{\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"citations_delta\",\"citation\":{\"url\":\"https://example.com\"}}}",
+		"{\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hot.\"}}",
+		"{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":9,\"server_tool_use\":{\"web_search_requests\":1}}}",
+	]
+	match played(events) {
+		Ok({ turn, .. }) =>
+			Turn.searches_of(turn) == 1
+				and JsonValue.to_str(Message.to_json(Turn.message(turn))) == "{\"role\":\"assistant\",\"content\":[{\"type\":\"server_tool_use\",\"id\":\"srvtoolu_1\",\"name\":\"web_search\",\"input\":{\"query\":\"tea\"}},{\"type\":\"web_search_tool_result\",\"tool_use_id\":\"srvtoolu_1\",\"content\":[]},{\"type\":\"text\",\"text\":\"Hot.\",\"citations\":[{\"url\":\"https://example.com\"}]}]}"
 		Err(_) => Bool.False
 	}
 }

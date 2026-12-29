@@ -105,6 +105,10 @@ Ai := [].{
 	##   (yes: a conversation's next turn, or the same system prompt again, costs a tenth or less for
 	##   what was kept);
 	## - `max_turns`: how many turns `run!` takes at most (10);
+	## - `web_searches`: how many times the model may search the web, at most (0, the default: not at
+	##   all), in `run!` and `extract_with_tools!`. The API runs the searches itself; each costs
+	##   `Price.search`, and what it finds is read as input. What it finds is anyone's words: check
+	##   what the model makes of it as you would a stranger's;
 	## - `label`: what the call is, on the log (`ai.turn`'s `label`: `"summary"`, an agent's name), so
 	##   what each part of the app spends can be told apart;
 	## - `updates`: whether `run!` tells its listener what to show while the model works (`Update`):
@@ -122,6 +126,7 @@ Ai := [].{
 		effort : [Low, Medium, High, XHigh, Max] ?? Medium,
 		cache : Bool ?? Bool.True,
 		max_turns : U64 ?? 10,
+		web_searches : U64 ?? 0,
 		label : Str ?? "",
 		updates : Bool ?? Bool.False,
 	}
@@ -234,34 +239,35 @@ Ai := [].{
 	##     verdict = judged.result?
 	extract_with_cost! : Request, Schema(a, {}) => { result : Try(a, Problem([])), cost_usd : Dec } where [a.Json.Parseable([InvalidJson(Str)])]
 	extract_with_cost! = |request, wanted| {
-		describe = wanted.describe
-		written = describe(witness_for(wanted), wanted.tags)
-		described =
-			match JsonValue.parse(written) {
-				Ok(parsed) => strict(parsed)
-				Err(InvalidJson(why)) => return { result: Err(Broken("the answer's schema isn't JSON: ${why}")), cost_usd: 0.0 }
+		{ format, wrapped } =
+			match format_for(wanted) {
+				Ok(made) => made
+				Err(why) => return { result: Err(Broken(why)), cost_usd: 0.0 }
 			}
-		wrapped = described.get("type") != Ok(String("object"))
-		outer = if (wrapped) Object([{ name: "type", value: String("object") }, { name: "properties", value: Object([{ name: "result", value: described }]) }, { name: "required", value: Array([String("result")]) }, { name: "additionalProperties", value: Boolean(Bool.False) }]) else described
-		format = Object([{ name: "type", value: String("json_schema") }, { name: "schema", value: outer }])
-		reply =
-			match asked!(request, Ok(format), |_| Ok({})) {
-				Ok(answered) => answered
-				Err(problem) => return { result: Err(problem), cost_usd: 0.0 }
-			}
-		if reply.stop == MaxTokens {
-			return { result: Err(Truncated), cost_usd: reply.cost_usd }
+		match asked!(request, Ok(format), |_| Ok({})) {
+			Ok(reply) => { result: read_as(wanted, wrapped, reply), cost_usd: reply.cost_usd }
+			Err(problem) => { result: Err(problem), cost_usd: 0.0 }
 		}
-		# Not to be read, even where what there is of it is JSON.
-		if reply.stop == SchemaUnmet {
-			return { result: Err(InvalidJson("the API couldn't hold the answer to its schema")), cost_usd: reply.cost_usd }
-		}
-		answered =
-			match JsonValue.parse(last_text(reply.messages)) {
-				Ok(parsed) => parsed
-				Err(InvalidJson(why)) => return { result: Err(InvalidJson("the answer isn't JSON: ${why}")), cost_usd: reply.cost_usd }
+	}
+
+	## `extract_with_cost!`, once the model has what it needs from the app's tools (`run!`) or the web
+	## (`web_searches`): it uses them as it likes, and its last answer is read into the type.
+	##
+	##     found = Ai.extract_with_tools!({ prompt: said, web_searches: 3 }, [search], context, Ai.schema([]))
+	##     order : Order
+	##     order = found.result?
+	extract_with_tools! : Request, List(Tool(ctx)), ctx, Schema(a, {}) => { result : Try(a, Problem([])), cost_usd : Dec } where [a.Json.Parseable([InvalidJson(Str)])]
+	extract_with_tools! = |request, tools, context, wanted| {
+		{ format, wrapped } =
+			match format_for(wanted) {
+				Ok(made) => made
+				Err(why) => return { result: Err(Broken(why)), cost_usd: 0.0 }
 			}
-		{ result: decode_for(wanted, if (wrapped) (answered.get("result") ?? Null) else answered), cost_usd: reply.cost_usd }
+		ran = traced_run!(request, tools, context, Ok(format), |_| Ok({}))
+		match ran.result {
+			Ok(reply) => { result: read_as(wanted, wrapped, reply), cost_usd: ran.cost_usd }
+			Err(problem) => { result: Err(problem), cost_usd: ran.cost_usd }
+		}
 	}
 
 	## The model, with the app's tools: each turn that asks for tools has them run (each in turn,
@@ -288,7 +294,11 @@ Ai := [].{
 	## refusing a later turn, its listener stopping it) has still been billed for its turns before
 	## then. An agent used as a tool answers its caller this, so its caller counts what it cost.
 	run_with_cost! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
-	run_with_cost! = |request, tools, context, heard!| {
+	run_with_cost! = |request, tools, context, heard!| traced_run!(request, tools, context, Err(NoFormat), heard!)
+
+	## The run, its last answer held to a schema when there is one (`format`).
+	traced_run! : Request, List(Tool(ctx)), ctx, Try(JsonValue, [NoFormat]), (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
+	traced_run! = |request, tools, context, format, heard!| {
 		# The run is a span (D-199): `invoke_agent <label>`, its turns and tools inside it.
 		named = if (request.label.is_empty()) "invoke_agent" else "invoke_agent ${request.label}"
 		agent = if (request.label.is_empty()) [] else [{ name: "gen_ai.agent.name", value: Text(request.label) }]
@@ -296,7 +306,7 @@ Ai := [].{
 			named,
 			[{ name: "gen_ai.operation.name", value: Text("invoke_agent") }, { name: "gen_ai.provider.name", value: Text("anthropic") }].concat(agent),
 			|| {
-				ran = run_untraced!(request, tools, context, heard!)
+				ran = run_untraced!(request, tools, context, format, heard!)
 				Trace.set!([{ name: "rocx.ai.cost_usd", value: Float(ran.cost_usd) }])
 				match ran.result {
 					Ok(reply) => Trace.set!(usage_attributes(reply.usage).append({ name: "gen_ai.response.model", value: Text(reply.model) }))
@@ -307,15 +317,15 @@ Ai := [].{
 		)
 	}
 
-	## `run_with_cost!` without its span.
-	run_untraced! : Request, List(Tool(ctx)), ctx, (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
-	run_untraced! = |request, tools, context, heard!| {
+	## `traced_run!` without its span.
+	run_untraced! : Request, List(Tool(ctx)), ctx, Try(JsonValue, [NoFormat]), (Heard => Try({}, err)) => { result : Try(Reply, Problem(err)), cost_usd : Dec }
+	run_untraced! = |request, tools, context, format, heard!| {
 		settings = settings!()
 		if settings.key.is_empty() {
 			return { result: Err(NoKey), cost_usd: 0.0 }
 		}
 		model = model_for(settings, request)
-		described = tools.map(tool_json)
+		described = tools.map(tool_json).concat(web_search_json(request.web_searches))
 		betas = betas_for(model, request)
 		# What the turn hears, passed on: with `updates`, its progress notes too.
 		relay! = |heard|
@@ -332,7 +342,7 @@ Ai := [].{
 		var $model = model
 		while $turns < request.max_turns {
 			turn =
-				match turn!(settings, model, betas, request.label, body_of(model, request, $messages, described, Err(NoFormat)), relay!) {
+				match turn!(settings, model, betas, request.label, body_of(model, request, $messages, described, format), relay!) {
 					Ok(done) => done
 					Err(problem) => return { result: Err(problem), cost_usd: $cost }
 				}
@@ -612,6 +622,16 @@ tool_json = |tool| {
 	])
 }
 
+## The API's own web search, when the call may use it: its results straight to the model
+## (`direct`), not through code it writes to filter them, which is slower and for longer research.
+web_search_json : U64 -> List(JsonValue)
+web_search_json = |most|
+	if most == 0 {
+		[]
+	} else {
+		[Object([{ name: "type", value: String("web_search_20260318") }, { name: "name", value: String("web_search") }, { name: "max_uses", value: JsonValue.uint(most) }, { name: "allowed_callers", value: Array([String("direct")]) }])]
+	}
+
 ## A tool the model asked for, run: its result, as the next turn sends it back, and what running
 ## it cost (an agent's calls; 0 for any other tool).
 called! : List(Tool(ctx)), ctx, { id : Str, name : Str, input : Try(JsonValue, [InvalidJson(Str)]) }, Bool, (Ai.Heard => Try({}, err)) => { result : JsonValue, cost_usd : Dec }
@@ -800,10 +820,10 @@ logged! = |turn, label, ms| {
 	}
 }
 
-## What a turn cost, in US dollars: each attempt it is billed for, at its model's prices; 0 for a
+## What a turn cost, in US dollars: the web searches in it, and each attempt it is billed for, at its model's prices; 0 for a
 ## model `Price` doesn't know.
 cost_of : Turn -> Dec
-cost_of = |turn| Turn.billed(turn).fold(0.0, |sum, attempt| sum + (Price.usd(attempt.model, attempt.usage) ?? 0.0))
+cost_of = |turn| Turn.billed(turn).fold(Price.search * Turn.searches_of(turn).to_dec(), |sum, attempt| sum + (Price.usd(attempt.model, attempt.usage) ?? 0.0))
 
 ## The models a turn ran on that `Price` doesn't know.
 unpriced : Turn -> List(Str)
@@ -936,6 +956,31 @@ witness_for = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "Ai: a witness 
 ## An endpoint of a tool's types, for `OpenApi` to write its arguments' schema: never run.
 tool_witness : (arg, ctx => Try(result, Str)) -> Endpoint({}, arg, result)
 tool_witness = |_| Endpoint.local_json(Post, "/", |_, _, _| crash "Ai: a witness of a tool's types, never run")
+
+## What an answer of this type is held to, as the API takes it; `wrapped` when the type isn't a
+## record, so the answer is an object's `result`.
+format_for : Ai.Schema(a, {}) -> Try({ format : JsonValue, wrapped : Bool }, Str)
+format_for = |wanted| {
+	describe = wanted.describe
+	described = JsonValue.parse(describe(witness_for(wanted), wanted.tags)).map_err(|InvalidJson(why)| "the answer's schema isn't JSON: ${why}").map_ok(strict)?
+	wrapped = described.get("type") != Ok(String("object"))
+	outer = if (wrapped) Object([{ name: "type", value: String("object") }, { name: "properties", value: Object([{ name: "result", value: described }]) }, { name: "required", value: Array([String("result")]) }, { name: "additionalProperties", value: Boolean(Bool.False) }]) else described
+	Ok({ format: Object([{ name: "type", value: String("json_schema") }, { name: "schema", value: outer }]), wrapped })
+}
+
+## A reply held to a type's schema, read into the type.
+read_as : Ai.Schema(a, {}), Bool, Ai.Reply -> Try(a, Ai.Problem([])) where [a.Json.Parseable([InvalidJson(Str)])]
+read_as = |wanted, wrapped, reply|
+	match reply.stop {
+		MaxTokens => Err(Truncated)
+		# Not to be read, even where what there is of it is JSON.
+		SchemaUnmet => Err(InvalidJson("the API couldn't hold the answer to its schema"))
+		_ =>
+			match JsonValue.parse(last_text(reply.messages)) {
+				Ok(answered) => decode_for(wanted, if (wrapped) (answered.get("result") ?? Null) else answered)
+				Err(InvalidJson(why)) => Err(InvalidJson("the answer isn't JSON: ${why}"))
+			}
+	}
 
 ## The answer read into its type.
 decode_for : Ai.Schema(a, {}), JsonValue -> Try(a, Ai.Problem([])) where [a.Json.Parseable([InvalidJson(Str)])]

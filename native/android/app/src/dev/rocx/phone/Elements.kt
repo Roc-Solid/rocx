@@ -130,6 +130,13 @@ object Phone {
             .show()
     }
 
+    /**
+     * Another app's screen opened for its answer (`startActivityForResult`), and whether it opened:
+     * `answered` once, on the main thread, with whether it was done (`RESULT_OK`) and what it gave.
+     */
+    fun ask(activity: Activity, intent: android.content.Intent, answered: (Boolean, android.content.Intent?) -> Unit): Boolean =
+        Picker.start(activity, intent, answered)
+
     /** The files a file input's `change` gave (`Html.File`s' JSON): each one's name, type, size and file. */
     fun files(value: String): List<Picked> = try {
         val list = JSONArray(value)

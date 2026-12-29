@@ -124,7 +124,7 @@ object Picker {
     }
 
     /** Opens `intent` for its answer, and whether it opened. */
-    private fun start(activity: Activity, intent: Intent, ended: (Boolean, Intent?) -> Unit): Boolean =
+    internal fun start(activity: Activity, intent: Intent, ended: (Boolean, Intent?) -> Unit): Boolean =
         try {
             activity.startActivityForResult(intent, REQUEST)
             // One opened over another: the first has its answer, that nothing was picked.
@@ -132,7 +132,7 @@ object Picker {
             waiting = ended
             true
         } catch (failure: Exception) {
-            Rocx.say(Log.ERROR, "files: the picker didn't open: ${failure.message}")
+            Rocx.say(Log.ERROR, "files: no screen opened for an answer: ${failure.message}")
             false
         }
 

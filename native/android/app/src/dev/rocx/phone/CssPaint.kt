@@ -13,6 +13,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.drawable.Drawable
+import android.view.View
+import android.view.ViewGroup
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -91,6 +93,7 @@ class CssPaint(private val density: Float) : Drawable() {
     override fun draw(canvas: Canvas) {
         val bounds = RectF(bounds)
         if (bounds.width() <= 0f || bounds.height() <= 0f) return
+        background?.let { beyond(canvas, bounds, it) }
         val r = cornerRadii(bounds.width(), bounds.height())
         val outer = rounded(bounds, r)
         shadow?.let { s ->
@@ -151,6 +154,23 @@ class CssPaint(private val density: Float) : Drawable() {
             val box = RectF(bounds.left - grow, bounds.top - grow, bounds.right + grow, bounds.bottom + grow)
             canvas.drawPath(rounded(box, FloatArray(4) { if (r[it] > 0f) r[it] + grow else 0f }), stroke)
         }
+    }
+
+    /**
+     * A bar the page fixes to the screen's top or bottom goes on under the system's bar there: the page
+     * is laid out between those bars (RocxActivity's insets), and between the app's tabs and the screen's
+     * edge would be a strip of the page's own colour. Drawn with the bar, so it changes as the bar does.
+     */
+    private fun beyond(canvas: Canvas, bounds: RectF, colour: Int) {
+        val bar = callback as? View ?: return
+        val layer = bar.parent as? ViewGroup ?: return
+        if (layer.tag != "rocx:layer" || !Focus.isBar(layer, bar)) return
+        fill.shader = null
+        fill.color = colour
+        // The page's size in dp is rounded, so a bar at its edge can be a pixel short of it.
+        val near = density.toInt() + 1
+        if (radii[2] == 0f && radii[3] == 0f && bar.bottom >= layer.height - layer.paddingBottom - near) canvas.drawRect(bounds.left, bounds.bottom, bounds.right, bounds.bottom + layer.height - bar.bottom, fill)
+        if (radii[0] == 0f && radii[1] == 0f && bar.top <= layer.paddingTop + near) canvas.drawRect(bounds.left, bounds.top - bar.top, bounds.right, bounds.top, fill)
     }
 
     private fun drawBorders(canvas: Canvas, bounds: RectF, r: FloatArray) {

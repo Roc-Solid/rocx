@@ -42,9 +42,9 @@ dropped. Until then, `max_tokens` and the app decide how much of a conversation 
 
 ## 7. Server tools
 
-The API runs some tools itself: web search and web fetch (with sources), code execution. A
-`Request.server_tools` list would add them; their result blocks are already kept as they come
-(`Turn` passes unknown blocks through).
+The API runs some tools itself. Web search is there (`Request.web_searches`, a count), its results
+straight to the model. Web fetch and code execution aren't: with them, or with a search filtered by
+code the model writes, a reply can name a `container`, which the next turn has to send back.
 
 ## 8. An agent's text, heard by its caller
 

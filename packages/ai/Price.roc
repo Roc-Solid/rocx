@@ -11,6 +11,10 @@ import Turn
 ## doesn't know (a newer one, or a proxy's own name) has no price (`NoPrice`).
 Price := [].{
 
+	## A web search the API runs (`Ai.Request`'s `web_searches`): 10 dollars a thousand.
+	search : Dec
+	search = 0.01
+
 	## A model's prices, in US dollars per million tokens: for the tokens read (`input`), read from
 	## the prompt cache (`cache_read`), written to it (`cache_write`), and written by the model
 	## (`output`, its thinking too).

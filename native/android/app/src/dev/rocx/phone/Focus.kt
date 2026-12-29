@@ -44,6 +44,10 @@ object Focus {
         if (rect.top < top || rect.bottom > bottom) scroller.smoothScrollBy(0, rect.centerY() - (top + bottom) / 2)
     }
 
+    /** Whether `bar`, on the screen's layer, goes across the screen and takes a small part of it: a dialog, or a button in a corner, isn't one. */
+    fun isBar(layer: ViewGroup, bar: View): Boolean =
+        bar.width >= layer.width * 3 / 4 && bar.height <= (layer.height - layer.paddingTop - layer.paddingBottom) / 3
+
     /** How far the page's fixed bars reach in from the top and the bottom of the room it shows in. */
     private fun bars(scroller: ScrollView): Pair<Int, Int> {
         val layer = (scroller.parent as? ViewGroup)?.findViewWithTag<ViewGroup>("rocx:layer") ?: return Pair(0, 0)
@@ -52,8 +56,7 @@ object Focus {
         var below = 0
         for (at in 0 until layer.childCount) {
             val bar = layer.getChildAt(at)
-            // A bar goes across the screen and takes a small part of it: a dialog, or a button in a corner, isn't one.
-            if (bar.visibility != View.VISIBLE || bar.width < layer.width * 3 / 4 || bar.height > room / 3) continue
+            if (bar.visibility != View.VISIBLE || !isBar(layer, bar)) continue
             if (bar.top - layer.paddingTop <= 0) above = maxOf(above, bar.height)
             else if (bar.bottom - layer.paddingTop >= room) below = maxOf(below, bar.height)
         }

@@ -274,6 +274,8 @@ class Applier(val activity: Activity, private val screen: ViewGroup) {
             return
         }
         parent.addView(layer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // A bar at the screen's edge is drawn on under the system's (CssPaint): again, as the insets change.
+        layer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> for (at in 0 until layer.childCount) layer.getChildAt(at).invalidate() }
         layer.setPadding(screen.paddingLeft, screen.paddingTop, screen.paddingRight, screen.paddingBottom)
         screen.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             if (layer.paddingTop != view.paddingTop || layer.paddingLeft != view.paddingLeft) layer.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
