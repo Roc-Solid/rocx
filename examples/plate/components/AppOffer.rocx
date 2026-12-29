@@ -1,0 +1,73 @@
+import pf.Html
+import pf.Router exposing [use_action!]
+import pf.Solid exposing [create_memo!, use_context!]
+import intl.Language
+import ../Generated/Api
+import ../Generated/Paths
+
+## In a browser on an Android phone, a bar over the tabs that offers the app: to the page that installs
+## it (`/phone`), or "Not now", which puts it away for 30 days. The server says when
+## (`GET /api/app-offer`), so it is there as the page arrives, or not at all. A page can't tell that the
+## app is installed already: someone who has it, and comes by the browser, sees the bar until they
+## put it away.
+AppOffer := [].{
+	view! : {} => Html
+	view! = |{}| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
+		read = Api.get_app_offer({})
+		offered! = create_memo!(|| read.read!() and Router.location!().path != Paths.phone)
+		later = use_action!(Api.post_app_offer({}))
+		<>{if offered!() {
+			<>
+				{# As much room at the page's end, so the bar covers nothing for good. }
+				<div class="room"></div>
+				<aside class="offer" aria-label={say!("offer.label")}>
+					<span>{say!("offer.about")}</span>
+					<form method="post" action={later.url()}>
+						<button class="button quiet" type="submit" disabled={later.pending!()}>{say!("offer.later")}</button>
+					</form>
+					<a class="button" href={Paths.phone}>{say!("offer.install")}</a>
+				</aside>
+			</>
+		}}</>
+	}
+
+	<style>
+		.room {
+			height: 6rem;
+		}
+
+		.offer {
+			position: fixed;
+			right: 0.75rem;
+			bottom: calc(5rem + env(safe-area-inset-bottom));
+			left: 0.75rem;
+			z-index: 1;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: flex-end;
+			gap: 0.5rem;
+			max-width: 30rem;
+			margin: 0 auto;
+			padding: 0.6rem 0.6rem 0.6rem 1rem;
+			border: 1px solid var(--line-strong);
+			border-radius: var(--radius);
+			background: var(--surface);
+			box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.35);
+		}
+
+		.offer span {
+			flex: 1 1 9rem;
+			min-width: 0;
+		}
+
+		/* A phone: the words over the buttons, which fit beside them in English alone. */
+		@media (max-width: 40rem) {
+			.offer span {
+				flex-basis: 100%;
+			}
+		}
+	</style>
+}

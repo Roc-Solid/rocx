@@ -182,6 +182,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 | A photo's estimate: `Ai.extract_with_cost!` with an image gives a typed record, kept only where it could be a plate of food (`Plate.plausible`). The file is known by its first bytes, never its name | [`Photo.roc`](Photo.roc), [`routes/(diary)/api/photo/+server.roc`](routes/(diary)/api/photo/+server.roc), [`routes/(diary)/photo/+page.rocx`](routes/(diary)/photo/+page.rocx) |
 | A custom element with a half for each target: the photo made small before it is sent, on a canvas in a browser and by Android's decoder in the app | [`static/photo.js`](static/photo.js), [`android/PlatePhoto.kt`](android/PlatePhoto.kt) |
 | The device's time zone, in a `zone` cookie that a script writes in a browser and Kotlin in the app, taken once by a diary that has none | [`static/zone.js`](static/zone.js), [`android/PlateZone.kt`](android/PlateZone.kt), [`Middlewares.roc`](Middlewares.roc) (`zoned`) |
+| The app offered to a browser on Android, in the server's own HTML: who asks (the `User-Agent`, a session) and a "Not now" kept in a cookie for 30 days | [`components/AppOffer.rocx`](components/AppOffer.rocx), [`routes/api/app-offer/`](routes/api/app-offer) |
 | The Android app served by its own server: a QR code from packages/qr, a fixed address that redirects to the newest APK, and updates over the air (packages/device's `Updates`) | [`Phone.roc`](Phone.roc), [`routes/phone/`](routes/phone), [`components/AppUpdate.rocx`](components/AppUpdate.rocx) |
 | A screen of the app's own for when the server can't be reached | [`android/Unreached.kt`](android/Unreached.kt) |
 | `GET /api/health`, for what watches a deployed server | [`routes/api/health/+server.roc`](routes/api/health/+server.roc) |
@@ -242,7 +243,7 @@ Over HTTP, they cover:
   section's tab marked; an id that isn't a number a 404);
 - Polish (the pages, the foods, a search with and without its letters), and a language picked;
 - a photo (its estimate, checked and logged as it was left), and a server with no key;
-- the phone app's page, with and without an app;
+- the phone app's page, with and without an app, and who is offered the app;
 - goals (the targets, and a time zone refused), trends and weights;
 - signing in (off to Google with the right redirect URI; the session, its 90 days, a restart
   outlived; a session whose user is gone; signing out);

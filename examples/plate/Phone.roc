@@ -10,6 +10,10 @@ Phone := [].{
 	in_app : Server.Request -> Bool
 	in_app = |request| (Server.header(request, "user-agent") ?? "").starts_with("rocx-native")
 
+	## Whether a request is from a browser on Android, where the app could be: they all say so.
+	on_android : Server.Request -> Bool
+	on_android = |request| !Phone.in_app(request) and (Server.header(request, "user-agent") ?? "").contains("Android")
+
 	## The address the newest APK is always at, for good: printed codes and installed apps have it.
 	path : Str
 	path = "/phone/android"

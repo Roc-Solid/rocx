@@ -7,6 +7,7 @@ import ../I18n
 import ../Generated/Api
 import ../Generated/Paths
 import ../Generated/Styles
+import ../components/AppOffer
 import ../components/AppUpdate
 
 ## The document around every page: the app's name and its sections. On a wide screen they are
@@ -73,6 +74,9 @@ view! = |{ meta, children, .. }| {
 					</>
 				}}
 				<main id="main" class:story={story!()}>{...children}</main>
+				{if !story!() {
+					<AppOffer />
+				}}
 				<AppUpdate />
 				</LanguageContext>
 			</body>

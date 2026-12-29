@@ -9,7 +9,7 @@
 //   node --test 'examples/plate/test/*.test.mjs'
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { KEY, standIn } from "../../../packages/ai/example/test/stand-in.mjs";
 import { buildForTests, eachEngine, startServer, testSqlite, launchBrowser, until, repo, within } from "../../../packages/testing/index.mjs";
@@ -586,6 +586,39 @@ test("the phone app's page: a code for its address when the server has the app, 
 	}
 });
 
+/** What Chrome on an Android phone says it is. */
+const android = { "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36" };
+
+test("the Android app is offered in a browser on Android, once signed in, until it is put away", async () => {
+	const file = testSqlite();
+	const server = await startServer(built.server, { statics: built.statics, database: file.url, dev: true, env: { ...google, PLATE_RELEASE: "abc123" } });
+	try {
+		const offer = (page) => page.dom.queryByRole("complementary", { name: "Plate for Android" });
+		const person = server.client({ headers: android });
+		assert.ok(!offer(await person.get("/sign-in")), "not before signing in");
+		await person.post("/auth/dev", { email: "ada@example.com", then: "/" });
+		assert.equal(within(offer(await person.get("/"))).getByRole("link", { name: "Install" }).attr("href"), "/phone");
+		assert.ok(offer(await person.get("/recipes")));
+		assert.ok(!offer(await person.get("/phone")), "not on the page that installs it");
+		// The same session on a computer, on an iPhone and in the app itself.
+		for (const agent of ["Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0.0.0 Safari/537.36", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1", "rocx-native (Android)"]) {
+			const other = server.client({ headers: { "user-agent": agent } });
+			other.cookies.set("plate_session", person.cookies.get("plate_session"));
+			assert.ok(!offer(await other.get("/")), agent);
+		}
+		await person.get("/");
+		const later = await person.submit("/api/app-offer", {});
+		assert.equal(later.status, 204);
+		assert.match(later.headers.getSetCookie().find((cookie) => cookie.startsWith("app_offer=")), /Max-Age=2592000/);
+		assert.ok(!offer(await person.get("/")), "put away");
+	} finally {
+		await server.stop();
+		await file.drop();
+	}
+	// A server with no app has none to offer.
+	assert.ok(!(await app.client({ headers: android }).get("/")).text.includes("Plate has an Android app"));
+});
+
 test("with Google set up, each person signs in to a diary: signing in, the session, signing out", async () => {
 	const file = testSqlite();
 	const start = (env = {}, dev = true) => startServer(built.server, { statics: built.statics, database: file.url, dev, env: { ...google, ...env } });
@@ -868,6 +901,41 @@ eachEngine("in a browser", { parallel: true }, (engine) => {
 			await server.stop();
 			await file.drop();
 			api.close();
+		}
+	});
+
+	test("the app's offer over the tabs goes as Not now is pressed, and stays gone", async () => {
+		const file = testSqlite();
+		const server = await startServer(built.server, { statics: built.statics, database: file.url, env: { PLATE_RELEASE: "abc123" } });
+		// A phone's browser, as far as the server can tell: each request passed on with its name.
+		const phone = createServer((incoming, answer) => {
+			const passed = request(server.url + incoming.url, { method: incoming.method, headers: { ...incoming.headers, ...android } }, (reply) => {
+				answer.writeHead(reply.statusCode, reply.rawHeaders);
+				reply.pipe(answer);
+			});
+			passed.on("error", () => answer.destroy());
+			incoming.pipe(passed);
+		});
+		await new Promise((resolve) => phone.listen(0, "127.0.0.1", resolve));
+		try {
+			const at = `http://127.0.0.1:${phone.address().port}`;
+			const tab = await browser.open(`${at}/recipes`, { viewport: { width: 390, height: 800 } });
+			await until(() => tab.page.eval("Boolean(window.__rocxReady)"), { what: "the page to be ready" });
+			const [bar, tabs] = await tab.page.eval("['aside.offer', 'nav.tabs'].map((each) => { const { top, bottom, left, right } = document.querySelector(each).getBoundingClientRect(); return { top, bottom, left, right }; })");
+			assert.ok(bar.bottom <= tabs.top && bar.left >= 0 && bar.right <= 390, JSON.stringify({ bar, tabs }));
+			await (await tab.getByRole("button", { name: "Not now" })).click();
+			await tab.waitFor((dom) => !dom.queryByRole("button", { name: "Not now" }));
+			assert.equal(await tab.page.eval("location.pathname"), "/recipes", "the page stays");
+			await tab.goto(`${at}/`);
+			await tab.findByRole("heading", { level: 1, name: "Today" });
+			assert.ok(!(await tab.page.eval("Boolean(document.querySelector('aside.offer'))")));
+			assert.deepEqual(tab.errors, []);
+			await tab.close();
+		} finally {
+			phone.closeAllConnections();
+			phone.close();
+			await server.stop();
+			await file.drop();
 		}
 	});
 
