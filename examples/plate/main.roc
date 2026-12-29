@@ -4,17 +4,17 @@
 ## pages, layouts and endpoints) into `Generated/App`, with the migrations (`migrations/*.sql`, the
 ## USDA foods among them) embedded; this file says only what the routes can't (the middleware is
 ## routes/'s: `+middleware.roc` around every request, and the diary's): what every request's context
-## starts as, its database, SQLite (D-045), and packages/auth, which keeps the sessions when the
-## diary has a password (`PLATE_PASSWORD`: Session.roc checks it, and starts a session itself, since
-## the app has no routes for links or providers and nobody signs in that way). packages/guard limits
-## the tries at the password (`routes/api/sign-in/+middleware.roc`) and the photos sent to Claude, and
+## starts as, its database, SQLite (D-045), and packages/auth, which keeps the people who sign in with
+## Google and their sessions (Accounts.roc says who may). packages/guard limits the photos sent to
+## Claude, and
 ## packages/ai asks Claude about them. The browser's program is the same pages, compiled to
 ## WebAssembly from the copy rocx writes of them.
-app [program] { ai: "../../packages/ai/main.roc", auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", crypto: "../../packages/crypto/main.roc", device: "../../packages/device/main.roc", forms: "../../packages/forms/main.roc", guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", pf: platform "../../server/platform/main.roc", qr: "../../packages/qr/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc", tools: "../../packages/tools/main.roc" }
+app [program] { ai: "../../packages/ai/main.roc", auth: "../../packages/auth/main.roc", charts: "../../packages/charts/main.roc", device: "../../packages/device/main.roc", forms: "../../packages/forms/main.roc", guard: "../../packages/guard/main.roc", intl: "../../packages/intl/main.roc", pf: platform "../../server/platform/main.roc", qr: "../../packages/qr/main.roc", testing: "../../packages/testing/main.roc", time: "../../packages/time/main.roc", tools: "../../packages/tools/main.roc" }
 
 import ai.Ai
 import auth.Auth
 import device.Updater
+import Accounts
 import Generated/App
 
 program = App.program({
@@ -26,8 +26,9 @@ program = App.program({
 		# check says so: Plate runs without one, only without photos, so neither is asked of it.
 		{ ..Ai.plugin({}), starts: [], checks: [] },
 		# A session lasts 90 days in the `plate_session` cookie, kept going while it is used; the
-		# sign-in page is the plugin's default, `/sign-in`.
-		Auth.plugin({ cookie: "plate_session", session_ms: 90 * 24 * 60 * 60 * 1000 }),
+		# sign-in page is the plugin's default, `/sign-in`. The phone app (mobile.properties' id) signs in
+		# through a browser tab, which goes back to it at this address.
+		Auth.plugin({ providers: Accounts.providers, cookie: "plate_session", session_ms: 90 * 24 * 60 * 60 * 1000, apps: ["io.github.rocsolid.plate:/auth/app/back"] }),
 		# The phone app's updates over the air (components/AppUpdate); in a browser there are none.
 		Updater.plugin(),
 	],

@@ -56,6 +56,17 @@ after(async () => {
 	off?.close();
 });
 
+/** A server whose people sign in: Google's client. Under `--dev`, by address alone. */
+const google = { GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret" };
+
+/** Someone at a browser, signed in to `server` (started with `google`, under `--dev`) as `email`. */
+async function signedIn(server, email) {
+	const person = server.client();
+	await person.get("/sign-in");
+	assert.equal((await person.post("/auth/dev", { email, then: "/" })).location, "/");
+	return person;
+}
+
 /** The first food a search finds: its id. */
 async function found(person, words) {
 	const search = await person.read(`/api/add?q=${encodeURIComponent(words)}`);
@@ -555,11 +566,11 @@ test("the phone app's page: a code for its address when the server has the app, 
 	const none = app.client();
 	(await none.get("/phone")).dom.getByText("This server has no Android app beside it yet.");
 	assert.equal((await none.get("/phone/android")).status, 404);
-	const server = await startServer(built.server, { statics: built.statics, database: db.url, env: { PLATE_RELEASE: "abc123", PUBLIC_URL: "https://plate.example.com", PLATE_PASSWORD: "open sesame" } });
+	const server = await startServer(built.server, { statics: built.statics, database: db.url, env: { PLATE_RELEASE: "abc123", PUBLIC_URL: "https://plate.example.com", ...google } });
 	try {
 		const person = server.client();
 		const page = await person.get("/phone");
-		assert.equal(page.status, 200, "outside the password");
+		assert.equal(page.status, 200, "outside the sign-in");
 		page.dom.getByRole("img", { name: "The address of Plate's Android app, as a QR code" });
 		assert.equal(page.dom.getByRole("link", { name: "Download for Android" }).attr("href"), "https://plate.example.com/phone/android");
 		const sent = await person.get("/phone/android");
@@ -575,81 +586,130 @@ test("the phone app's page: a code for its address when the server has the app, 
 	}
 });
 
-test("with PLATE_PASSWORD set, the diary is for whoever signs in", async () => {
-	let locked = await startServer(built.server, { statics: built.statics, database: db.url, env: { PLATE_PASSWORD: "open sesame" } });
+test("with Google set up, each person signs in to a diary: signing in, the session, signing out", async () => {
+	const file = testSqlite();
+	const start = (env = {}, dev = true) => startServer(built.server, { statics: built.statics, database: file.url, dev, env: { ...google, ...env } });
+	let server = await start();
 	try {
-		const person = locked.client();
-		const asked = await person.get("/trends?days=30");
-		assert.equal(asked.status, 303);
-		assert.equal(asked.location, "/sign-in?then=%2Ftrends%3Fdays%3D30");
+		const person = server.client();
+		const sent = await person.get("/trends?days=30");
+		assert.equal(sent.status, 303);
+		assert.equal(sent.location, "/sign-in?then=%2Ftrends%3Fdays%3D30");
 		assert.equal((await person.read("/api").catch((error) => error.status)), 401);
-		await person.get("/sign-in");
-		await person.post("/api/sign-in", { password: "sesame", then: "/trends?days=30" });
-		assert.equal(person.flash.status, 422);
-		assert.ok(!person.cookies.has("plate_session"), "no session for a wrong password");
-		const signed = await person.post("/api/sign-in", { password: "open sesame", then: "/trends?days=30" });
+		const page = await person.get(sent.location);
+		assert.equal(page.dom.getByRole("link", { name: "Continue with Google" }).attr("href"), "/auth/google?then=%2Ftrends%3Fdays%3D30");
+		// Off to Google, to come back to the address registered with it.
+		const away = new URL((await person.get("/auth/google?then=%2F")).location);
+		assert.equal(away.origin, "https://accounts.google.com");
+		assert.equal(away.searchParams.get("client_id"), "test-client");
+		assert.equal(away.searchParams.get("redirect_uri"), `${server.url}/auth/google/callback`);
+		// A sign-in that failed says why, in the reader's language.
+		const refused = await server.client({ headers: polish }).get("/sign-in?error=refused&reason=unverified&then=%2F");
+		assert.match(refused.dom.getByRole("alert").text, /^To konto nie ma potwierdzonego adresu/);
+		// Signed in, on to where they were going, for 90 days.
+		const signed = await person.post("/auth/dev", { email: "Ada@Example.com", then: "/trends?days=30" });
 		assert.equal(signed.status, 303);
 		assert.equal(signed.location, "/trends?days=30");
 		assert.equal((await person.get("/trends?days=30")).status, 200);
-		// The session is packages/auth's: a random token in the `plate_session` cookie, for 90 days,
-		// and a row in `auth_sessions` that keeps the token's hash, not the token.
-		const token = person.cookies.get("plate_session");
-		assert.match(token, /^[A-Za-z0-9_-]{43}$/);
-		const [session] = await db.sql`select id, user_id, created_at, expires_at from auth_sessions order by created_at desc limit 1`;
-		assert.equal(session.user_id, "me");
-		assert.match(session.id, /^[A-Za-z0-9_-]{43}$/);
-		assert.notEqual(session.id, token);
-		assert.equal(Number(session.expires_at) - Number(session.created_at), 90 * 24 * 60 * 60 * 1000);
 		assert.match(signed.headers.getSetCookie().find((cookie) => cookie.startsWith("plate_session=")), /Max-Age=7776000.*HttpOnly.*SameSite=Lax/);
-		// Plate's own table of sessions is gone (0003_auth_sessions.sql).
-		assert.deepEqual(await db.sql`select name from sqlite_master where type = 'table' and name = 'sessions'`, []);
-		// A `then` off the site goes home.
-		const elsewhere = locked.client();
-		await elsewhere.get("/sign-in");
-		assert.equal((await elsewhere.post("/api/sign-in", { password: "open sesame", then: "//example.com/" })).location, "/");
-		// The session outlives a restart: it is in the database.
-		await locked.stop();
-		locked = await startServer(built.server, { statics: built.statics, database: db.url, env: { PLATE_PASSWORD: "open sesame" } });
-		const back = locked.client();
+		const token = person.cookies.get("plate_session");
+		// The session outlives a restart; without --dev there is no dev sign-in.
+		await server.stop();
+		server = await start({}, false);
+		const back = server.client();
 		back.cookies.set("plate_session", token);
-		assert.equal((await back.get("/trends?days=30")).status, 200);
-		// Signed out, from the goals page's button (a form posting to packages/auth's /auth/sign-out):
-		// back to signing in, the session's row gone, and its cookie signs nobody in.
 		const goals = await back.get("/goals");
-		goals.dom.getByRole("button", { name: "Sign out" });
-		assert.match(goals.text, /<form[^>]* method="post" action="\/auth\/sign-out"><input[^>]* type="hidden" name="then" value="\/sign-in">/);
+		goals.dom.getByText("Signed in as ada@example.com");
+		assert.ok(!(await server.client().get("/sign-in")).dom.queryByRole("button", { name: "Sign in at once" }));
+		assert.equal((await server.client().submit("/auth/dev", { email: "ada@example.com", then: "/" })).status, 404);
+		// Signed out: back to signing in, and the cookie signs nobody in.
 		const out = await back.post("/auth/sign-out", { then: "/sign-in" });
-		assert.equal(out.status, 303);
 		assert.equal(out.location, "/sign-in");
 		assert.ok(!back.cookies.has("plate_session"), "the cookie cleared");
-		assert.deepEqual(await db.sql`select id from auth_sessions where id = ${session.id}`, []);
-		assert.equal((await back.get("/")).status, 303);
-		const stale = locked.client();
+		const stale = server.client();
 		stale.cookies.set("plate_session", token);
 		assert.equal((await stale.get("/")).status, 303);
-		// Signing out without a session (one that ran out, say) still lands on signing in.
-		assert.equal((await locked.client().post("/auth/sign-out", { then: "/sign-in" })).location, "/sign-in");
-		// Ten tries at the password at once, for all clients together (packages/guard, counted since
-		// the restart): the next is refused before the password is looked at, the right one too.
-		const guesser = locked.client();
-		await guesser.get("/sign-in");
-		for (let guess = 0; guess < 10; guess++) {
-			assert.equal((await guesser.submit("/api/sign-in", { password: `guess ${guess}`, then: "/" })).status, 422);
-		}
-		const limited = await locked.client().submit("/api/sign-in", { password: "open sesame", then: "/" });
-		assert.equal(limited.status, 429);
-		assert.match(limited.text, /^Too many requests: try again in \d+ s\.$/);
-		// A plain form goes back to the page, which says it where it says a wrong password.
-		const again = await guesser.post("/api/sign-in", { password: "open sesame", then: "/" });
-		assert.equal(again.status, 303);
-		assert.equal(guesser.flash.status, 429);
-		assert.match((await again.follow()).dom.getByRole("alert").text, /^Too many requests: try again in \d+ s\.$/);
-		assert.ok(!guesser.cookies.has("plate_session"), "not signed in");
+		// A session whose user is gone is ended.
+		await server.stop();
+		server = await start();
+		const bob = await signedIn(server, "bob@example.com");
+		assert.equal((await bob.get("/")).status, 200);
+		await file.sql`delete from auth_users where email = 'bob@example.com'`;
+		assert.equal((await bob.get("/")).status, 303);
+		assert.deepEqual(await file.sql`select id from auth_sessions`, []);
 	} finally {
-		await locked.stop();
+		await server.stop();
+		await file.drop();
 	}
-	// Without it, there's nothing to sign in to.
-	assert.equal((await app.client().get("/")).status, 200);
+});
+
+test("two people: each has a diary, foods, recipes, goals and weights of their own, and can't reach the other's", async () => {
+	const file = testSqlite();
+	const api = await standIn();
+	const server = await startServer(built.server, { statics: built.statics, database: file.url, dev: true, env: { ...google, OFF_URL: `http://127.0.0.1:${off.address().port}`, ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: api.url } });
+	try {
+		const ada = await signedIn(server, "ada@example.com");
+		const bob = await signedIn(server, "bob@example.com");
+		const day = await today(ada);
+		const banana = await found(ada, "bananas raw");
+		// Entries: Ada's day is empty to Bob, and what he deletes of hers stays.
+		assert.equal((await ada.submit(`/api/foods/${banana.id}`, { amount: "100", unit: "g", meal: "lunch", day })).status, 200);
+		assert.equal((await bob.read(`/api/days/${day}`)).entries.length, 0);
+		assert.equal((await bob.read("/api/add")).recent.length, 0);
+		assert.equal((await bob.read("/api/trends")).totals.at(-1).kcal, 0);
+		const [entry] = (await ada.read(`/api/days/${day}`)).entries;
+		await bob.submit("/api/entries/delete", { id: entry.id });
+		assert.equal((await ada.read(`/api/days/${day}`)).entries.length, 1);
+		// A food of Ada's own: not found by Bob, nor logged, though he knows its id; its barcode is his to use too.
+		const bar = { name: "Oat bar", brand: "", per: "100", kcal: "450", protein: "10", carbs: "60", fat: "17", fiber: "", sugars: "", sat_fat: "", sodium: "", serving: "", serving_grams: "", barcode: "0012345678905", then_day: "", then_meal: "" };
+		assert.equal((await ada.submit("/api/foods/new", bar)).status, 200);
+		const [{ id: food }] = await file.sql`select id from foods where source = 'mine'`;
+		assert.equal((await ada.read("/api/add?q=oat+bar")).hits[0].id, food);
+		assert.ok(!(await bob.read("/api/add?q=oat+bar")).hits.some((hit) => hit.id === food));
+		assert.equal((await bob.get(`/foods/${food}`)).status, 404);
+		assert.equal((await bob.submit(`/api/foods/${food}`, { amount: "100", unit: "g", meal: "lunch", day })).status, 404);
+		assert.equal((await bob.submit("/api/foods/new", bar)).status, 200);
+		assert.equal((await ada.submit("/api/foods/new", bar)).status, 422, "taken among her own");
+		// A packet looked up is everyone's, asked for once.
+		const before = asked.length;
+		await ada.submit("/api/barcode", { barcode: granola.code });
+		await bob.submit("/api/barcode", { barcode: granola.code });
+		assert.equal(asked.length, before + 1);
+		assert.equal((await found(bob, "honey granola")).name, "Honey granola");
+		// A recipe: listed, read, changed and added to by its own cook alone.
+		await ada.submit("/api/recipes", { name: "Porridge", servings: "2" });
+		const [recipe] = await ada.read("/api/recipes");
+		await ada.submit(`/api/recipes/${recipe.id}/ingredients`, { food: banana.id, grams: "100" });
+		const [part] = (await ada.read(`/api/recipes/${recipe.id}`)).recipe.ingredients;
+		assert.deepEqual(await bob.read("/api/recipes"), []);
+		assert.equal((await bob.get(`/recipes/${recipe.id}`)).status, 404);
+		assert.equal((await bob.get(`/foods/${recipe.food}`)).status, 404);
+		assert.equal((await bob.submit(`/api/recipes/${recipe.id}`, { name: "Bob's", servings: "1", notes: "" })).status, 404);
+		assert.equal((await bob.submit(`/api/recipes/${recipe.id}/ingredients`, { food: banana.id, grams: "5" })).status, 404);
+		await bob.submit("/api/ingredients/delete", { id: part.id });
+		assert.deepEqual((await ada.read(`/api/recipes/${recipe.id}`)).recipe.ingredients.map((each) => each.grams), [100]);
+		await bob.submit("/api/recipes", { name: "Toast", servings: "1" });
+		const [toast] = await bob.read("/api/recipes");
+		assert.equal((await bob.submit(`/api/recipes/${toast.id}/ingredients`, { food, grams: "5" })).status, 404, "nor Ada's food in a recipe of his");
+		// Goals and weights.
+		const goals = { sex: "female", birth_year: "1990", height_cm: "165", weight_kg: "62", activity: "light", goal: "keep", kcal_target: "2222", timezone: "Europe/Berlin" };
+		assert.equal((await ada.submit("/api/goals", goals)).status, 200);
+		assert.equal((await ada.submit("/api/weights", { day, kg: "61" })).status, 200);
+		const his = (await bob.read("/api/goals")).profile;
+		assert.deepEqual([his.kcal_target, his.weight_kg, his.timezone], [0, 70, "UTC"]);
+		assert.deepEqual((await bob.read("/api/trends")).weights, []);
+		assert.equal((await bob.submit("/api/weights", { day, kg: "80" })).status, 200, "the same day, each their own");
+		assert.deepEqual((await ada.read("/api/trends")).weights, [{ day, kg: 61 }]);
+		// Photos are counted for each: Ada out of hers leaves Bob his.
+		let last;
+		for (let sent = 0; sent < 21; sent += 1) last = await sendPhoto(ada, Buffer.from("<svg/>"));
+		assert.equal(last.status, 429);
+		assert.equal((await sendPhoto(bob, Buffer.from("<svg/>"))).status, 422);
+	} finally {
+		await server.stop();
+		await file.drop();
+		api.close();
+	}
 });
 
 // ---- In a browser ----

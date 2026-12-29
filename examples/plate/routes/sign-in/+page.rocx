@@ -1,42 +1,53 @@
 import pf.Html
-import pf.Solid exposing [use_context!]
+import pf.Solid exposing [create_memo!, use_context!]
 import pf.Router exposing [use_search_params!]
-import forms.LiveForm
-import forms.TextField
 import intl.Language
-import ../../I18n
-import ../../PlateForm
+import ../../Query
 import ../../Generated/Api
-import ../../components/Unsent
 
-## Signing in, when the diary has a password (`PLATE_PASSWORD`): one field, and back to where you
-## were going (`?then=/trends`). The browser stays signed in for 90 days. A wrong password is the
-## endpoint's issue, under the field (`LiveForm`); after too many tries, the limit around the
-## endpoint refuses before it runs (429, `Middlewares.sign_in_limit`), and the page says when to
-## try again, over the button (`<Unsent>`).
+## Signing in, where people do (Accounts.roc): with Google, and back to where you were going
+## (`?then=/trends`). A sign-in that failed comes back here with why (`?error=…&reason=…`,
+## packages/auth's), said over the button. Under `--dev`, any address signs in at once.
 meta = { title: "title.sign_in" }
 
 view! = |_| {
 	{ intl!, .. } = use_context!(Language.language_context)
 	say! = |key| intl!().t(key, [])
 	address = use_search_params!()
-	live = LiveForm.of!(PlateForm.password, Api.post_sign_in({})).saying(|issue| I18n.issue(intl!(), issue))
+	then! = || address.get!("then") ?? ""
+	read = Api.get_sign_in({})
+	ways! = create_memo!(|| read.read!())
+	problem! = ||
+		match (address.get!("error") ?? "", address.get!("reason") ?? "") {
+			("", _) => ""
+			("refused", "unverified") => "sign_in.unverified"
+			("state", _) | ("app", _) => "sign_in.late"
+			_ => "sign_in.failed"
+		}
 	<section class="sign-in card">
 		<h1>Plate</h1>
 		<p class="quiet">{say!("sign_in.about")}</p>
-		<form method="post" action={live.url()} novalidate>
-			<input type="hidden" name="then" value={address.get!("then") ?? ""} />
-			<TextField live={live} name="password" label={say!("sign_in.password")} type="password" autocomplete="current-password" />
-			<Unsent live={live} />
-			<button class="button" type="submit" disabled={live.pending!()}>{say!("sign_in.go")}</button>
-		</form>
+		{if !problem!().is_empty() {
+			<p class="problem" role="alert">{say!(problem!())}</p>
+		}}
+		{...ways!().providers.map(|way|
+			<a key={way.path} class="button" rel="external" href={Query.link(way.path, [{ name: "then", value: then!() }])}>{intl!().t("sign_in.with", [{ name: "provider", value: Text(way.label) }])}</a>
+		)}
+		{if ways!().dev {
+			<form method="post" action="/auth/dev">
+				<input type="hidden" name="then" value={then!()} />
+				<label for="dev-email">{say!("sign_in.dev")}</label>
+				<input id="dev-email" name="email" type="email" required autocomplete="email" />
+				<button class="button quiet" type="submit">{say!("sign_in.dev.go")}</button>
+			</form>
+		}}
 	</section>
 }
 
 <style>
 	.sign-in {
 		display: grid;
-		gap: 0.5rem;
+		gap: 0.75rem;
 		max-width: 24rem;
 		margin: 2rem auto;
 	}
@@ -45,12 +56,22 @@ view! = |_| {
 		margin: 0;
 	}
 
+	.problem {
+		padding: 0.6rem 0.8rem;
+		border-radius: 0.7rem;
+		background: var(--over-soft);
+		color: var(--over);
+	}
+
 	form {
 		display: grid;
+		gap: 0.5rem;
 		margin-top: 0.5rem;
 	}
 
-	button {
-		justify-self: start;
+	input {
+		padding: 0.5rem 0.7rem;
+		border: 1px solid var(--line-strong);
+		border-radius: 0.55rem;
 	}
 </style>

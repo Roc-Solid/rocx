@@ -1,5 +1,6 @@
 import pf.Server
 import pf.Endpoint
+import ../../../../../Accounts
 import ../../../../../I18n
 import ../../../../../Plate
 import ../../../../../PlateForm
@@ -8,12 +9,12 @@ import ../../../../../Store
 
 ## GET /api/recipes/:id: the recipe, its ingredients each with what its amount has, and the foods a
 ## search for another ingredient finds (`?q=`; the recipe itself left out).
-get! : { request : Server.Request, params : { id : I64 }, context : {} } => Try(Plate.Kitchen, Endpoint.Refusal)
-get! = |{ request, params, .. }| {
+get! : { request : Server.Request, params : { id : I64 }, context : Accounts.Person } => Try(Plate.Kitchen, Endpoint.Refusal)
+get! = |{ request, params, context, .. }| {
 	language = I18n.language(I18n.of_request(request))
-	recipe = Store.recipe!(language, params.id)?
+	recipe = Store.recipe!(context.id, language, params.id)?
 	query = Query.value(request.query, "q").trim()
-	hits = Store.search!(language, query, { limit: 12, except: recipe.food })?
+	hits = Store.search!(context.id, language, query, { limit: 12, except: recipe.food })?
 	Ok({ recipe, query, hits })
 }
 
@@ -22,5 +23,5 @@ get! = |{ request, params, .. }| {
 post_body = PlateForm.recipe_edit
 
 ## POST /api/recipes/:id: the recipe's name, servings and notes changed, from its page's form.
-post! : { request : Server.Request, params : { id : I64 }, context : {}, body : PlateForm.RecipeEdit } => Try({}, Endpoint.Refusal)
-post! = |{ params, body, .. }| Ok(Store.save_recipe!(params.id, body)?)
+post! : { request : Server.Request, params : { id : I64 }, context : Accounts.Person, body : PlateForm.RecipeEdit } => Try({}, Endpoint.Refusal)
+post! = |{ params, body, context, .. }| Ok(Store.save_recipe!(context.id, params.id, body)?)

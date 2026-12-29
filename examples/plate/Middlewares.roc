@@ -5,62 +5,71 @@ import pf.Time
 import auth.Auth
 import guard.Guard
 import guard.RateLimit
-import Session
+import Accounts
 import Store
 
 ## What runs around the requests, named by directory (D-103): `default` around every one
 ## (routes/+middleware.roc), `gate` around the diary (routes/(diary)/, a group that adds nothing
-## to the paths: everything but the sign-in page and its endpoint), `sign_in_limit` around
-## signing in (routes/api/sign-in/), and `photo_limit` around having a photo estimated
-## (routes/(diary)/api/photo/).
+## to the paths: everything but signing in, the phone app's page and the health check), and
+## `photo_limit` around having a photo estimated (routes/(diary)/api/photo/).
 Middlewares := [].{
 
 	## Around every request (a change sent from another site's page the platform refuses first, 403):
-	## each answer logged.
+	## each answer logged, and the browser tab the phone app signs in through sent back to it
+	## (packages/auth's `back_to_app`).
 	default : Middleware({}, {})
-	default = Middlewares.logged
+	default = Middlewares.logged.then(Auth.back_to_app())
 
-	## The diary, when `PLATE_PASSWORD` is set: packages/auth's `Auth.required` (`signed_in`): a
-	## browser asking for a page without a session is sent to sign in (`/sign-in?then=…`), and back
-	## after; anything else is refused (401). Without a password, everyone. The sign-in page and its
-	## endpoint sit outside its group, and so does the route that signs out (routes/auth/sign-out/), and
-	## the runtime's files are outside routes/: they are for anyone.
-	gate : Middleware({}, {})
-	gate = Middleware.when(|_, _| !Session.open!(), Middlewares.signed_in).then(Middlewares.zoned)
+	## The diary: whose it is, handed on to its endpoints. With no sign-in (`Accounts.open!`), everyone
+	## is `me`. Otherwise a session of packages/auth's says who: a browser asking for a page without one
+	## is sent to sign in (`/sign-in?then=…`), and back after; anything else is refused (401). A
+	## session whose user is gone is ended. The sign-in page and its steps (routes/auth/) sit
+	## outside its group, and the runtime's files are outside routes/: they are for anyone.
+	gate : Middleware({}, Accounts.Person)
+	gate = Middlewares.person.then(Middlewares.zoned)
+
+	person : Middleware({}, Accounts.Person)
+	person = Middleware.make(
+		|request, {}, next!|
+			if Accounts.open!() {
+				next!(request, Accounts.me)
+			} else {
+				match Auth.session!(request) {
+					Err(SignedOut) => Auth.signed_out!(request)
+					Ok(session) =>
+						match Auth.user!(session.user) {
+							Ok(user) => Auth.renew!(request, session, next!(request, { id: user.id, email: user.email }))
+							Err(NotFound) => Auth.sign_out!(request, Auth.signed_out!(request))
+							Err(DbErr(why)) | Err(BadRow(why)) => {
+								Log.error!("a user couldn't be read", { error: why })
+								Server.refused(503, "Your diary couldn't be read just now. Try again in a minute.")
+							}
+						}
+				}
+			},
+	)
 
 	## The device's time zone for a diary that has none (`Store.settle_zone!`), before the page it asks
 	## for is made: once, for the diary keeps it.
-	zoned : Middleware({}, {})
+	zoned : Middleware(Accounts.Person, Accounts.Person)
 	zoned = Middleware.make(
-		|request, context, next!| {
+		|request, who, next!| {
 			match Server.cookie(request, "zone") {
 				Ok(zone) => {
 					# The database's trouble is the page's to say, if it lasts.
-					_ = Store.settle_zone!(zone)
+					_ = Store.settle_zone!(who.id, zone)
 					{}
 				}
 				Err(_) => {}
 			}
-			next!(request, context)
+			next!(request, who)
 		},
 	)
 
-	## The tries at the password: ten at once, then one every six seconds, for all clients together
-	## (packages/guard's `Guard.rate_limit`, counted in the server's memory). Counted together, not by
-	## each client's address, since there is one password to guess: guesses from many addresses are
-	## limited as guesses from one are. One past the limit is answered 429, with when to try again,
-	## which the sign-in page shows under its field; a plain form goes back to the page with it.
-	sign_in_limit : Middleware({}, {})
-	sign_in_limit = Guard.rate_limit({ name: "sign-in", policy: RateLimit.per_minute(10), key: |_request, _context| Limit("everyone") })
-
-	## The photos estimated: twenty at once, then one every three minutes, for all clients together,
-	## since each is paid for (packages/ai's `ai.turn` line says how much). One past it is a 429.
-	photo_limit : Middleware({}, {})
-	photo_limit = Guard.rate_limit({ name: "photo", policy: RateLimit.per_hour(20), key: |request, _context| if (request.method == Post) Limit("everyone") else Unlimited })
-
-	## Someone signed in (a session of packages/auth's), or the way to sign in.
-	signed_in : Middleware({}, {})
-	signed_in = Auth.required(|context, _session| context)
+	## The photos estimated: twenty at once, then one every three minutes, for each person, since each
+	## is paid for (packages/ai's `ai.turn` line says how much). One past it is a 429.
+	photo_limit : Middleware(Accounts.Person, Accounts.Person)
+	photo_limit = Guard.rate_limit({ name: "photo", policy: RateLimit.per_hour(20), key: |request, who| if (request.method == Post) Limit(who.id) else Unlimited })
 
 	## Logs each answer: its method, path, status and time (`Log.info!`), and what it said when it
 	## failed (`Log.error!`): the plain message the client got; why the database failed is the

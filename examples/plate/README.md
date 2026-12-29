@@ -34,15 +34,20 @@ The first start makes the file and its tables, and seeds the foods. Set your pro
 log your first meal. (The time zone is the first device's, until you change it there.) These settings
 come from the environment ([`.env.example`](.env.example)):
 
-- `PLATE_PASSWORD=…`: the diary asks for it once a browser, which then stays signed in for 90 days,
-  and on while you keep using it. Set it whenever the server can be reached from anywhere but your
-  own machine.
+- `GOOGLE_CLIENT_ID=…`, `GOOGLE_CLIENT_SECRET=…`: people sign in with Google, each to a diary of
+  their own, and a browser stays signed in for 90 days, and on while it is used. Without them there
+  is no sign-in, and one diary: set them whenever the server can be reached from anywhere but your
+  own machine. The client is a web application of [Google Cloud's](https://console.cloud.google.com/auth/clients),
+  its redirect URI `<where Plate is>/auth/google/callback`. For `http://localhost:8080` set
+  `PUBLIC_URL` to that too: a server that isn't told says it is at `127.0.0.1`.
 - `ANTHROPIC_API_KEY=…`: Claude's key, for a photo's estimate (the log says what each one cost).
+  Anyone who signs in may send photos, so give the key's workspace a spending limit.
   Without it, the photo page says photos are off, and the rest works.
 - `OFF_URL=…`: where Open Food Facts is asked (the tests point it at a stand-in). The real one
   otherwise.
 
-For example, `PLATE_PASSWORD=apple ../../bin/rocx dev`. `rocx dev` also gives its server the `.env`
+Under `rocx dev` the sign-in page also takes any address, with no Google: set
+`GOOGLE_CLIENT_ID=dev` to try it. `rocx dev` also gives its server the `.env`
 in `examples/plate`, if there is one, so the settings can go there; a server you start yourself
 reads a file only when `--env-file` names it. To keep the file elsewhere (on a volume, say), pass
 the server an option after `--`: `../../bin/rocx dev -- --database-url sqlite:/tmp/plate.db`.
@@ -57,7 +62,7 @@ To back the diary up, run `sqlite3 data/plate.db ".backup copy.db"`, while the s
 ```sh
 cd examples/plate
 ../../bin/rocx build                                                   # dist/server and dist/static
-PLATE_PASSWORD=apple dist/server --port 18190 --static dist/static
+dist/server --port 18190 --static dist/static
 ```
 
 Then open http://localhost:18190. `rocx build --image` makes a container image instead,
@@ -191,7 +196,7 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 | Rules written once and run on both sides: amounts, totals, recipes, targets (Mifflin–St Jeor), the words for days and numbers | [`Plate.roc`](Plate.roc), with its expects |
 | Forms with packages/forms: decimals, choices, days, optional fields, checks across fields (`check_at`), a pattern (`Matches`) | [`PlateForm.roc`](PlateForm.roc) |
 | An endpoint's body read and checked by its form (`post_body = PlateForm.amount`, D-093): a form or JSON alike becomes a typed record, or is refused with each field's issues before the handler runs | [`routes/(diary)/api/foods/[id]/+server.roc`](routes/(diary)/api/foods/[id]/+server.roc), and each `+server.roc` with a `post_body` |
-| A handler whose answer is a redirect of its own: its `Ok` is a `Server.Response` (`Try(Server.Response, Endpoint.Refusal)`, D-106), sent as it is | [`routes/(diary)/api/foods/[id]/+server.roc`](routes/(diary)/api/foods/[id]/+server.roc), [`routes/(diary)/api/barcode/+server.roc`](routes/(diary)/api/barcode/+server.roc), [`routes/api/sign-in/+server.roc`](routes/api/sign-in/+server.roc) |
+| A handler whose answer is a redirect of its own: its `Ok` is a `Server.Response` (`Try(Server.Response, Endpoint.Refusal)`, D-106), sent as it is | [`routes/(diary)/api/foods/[id]/+server.roc`](routes/(diary)/api/foods/[id]/+server.roc), [`routes/(diary)/api/barcode/+server.roc`](routes/(diary)/api/barcode/+server.roc) |
 | An entry that keeps what it had when it was logged, so a food changed later doesn't change a past day | [`Store.roc`](Store.roc) (`log!`), [`migrations/0001_tables.sql`](migrations/0001_tables.sql) |
 | A recipe kept as a food: what 100 g of the mix has, and a serving's weight, worked out in one transaction with each change | [`Store.roc`](Store.roc) (`mix!`) |
 | A time zone the day starts in: its offset from the platform (`Time.offset!`), the day from SQLite's `date(…, 'unixepoch')` | [`Store.roc`](Store.roc) (`local_now!`, `today!`, `hour!`) |
@@ -204,7 +209,8 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 | `Http.fetch!` to another service, its JSON read a field at a time (packages/tools' `JsonValue`), and the result kept | [`OpenFoodFacts.roc`](OpenFoodFacts.roc), [`routes/(diary)/api/barcode/+server.roc`](routes/(diary)/api/barcode/+server.roc) |
 | A stand-in for that service in the tests, through `OFF_URL` | [`test/plate.test.mjs`](test/plate.test.mjs) |
 | Why the database failed goes on the log, never to the client, which gets a plain 500: the database's words can name the app's tables and values. A handler `?`s the store's errors as they are (`DbErr`, `BadRow`, `NotFound` a 404), which the platform logs with the request (D-208). A middleware logs each answer, its status and its time | [`Store.roc`](Store.roc), [`routes/(diary)/api/`](routes/(diary)/api/), [`Middlewares.roc`](Middlewares.roc) (`logged`) |
-| A password, only when one is set (`PLATE_PASSWORD`), compared in constant time; its tries are limited by packages/guard's `Guard.rate_limit`, in the sign-in endpoint's own `+middleware.roc` (ten at once, then one every six seconds, for all clients together), whose 429 the sign-in page shows under its field. The session is packages/auth's (`Auth.sign_in!`; the app has none of its sign-in routes, D-116, so nobody signs in by a link or a provider): a random token in the `plate_session` cookie (`__Host-plate_session` and `Secure` when the public URL is HTTPS), kept as its hash in the database (`auth_sessions`) for 90 days and renewed while it is used. The diary's middleware (`routes/(diary)/+middleware.roc`, a group around everything but the sign-in page and its endpoint) lets everything through when the diary is open, and is `Auth.required` otherwise: a browser without a session goes to sign in, and back to where it was going after. Signing out is a form posting to `/auth/sign-out`, the app's route file calling `Auth.sign_out_route!`: a route that answers by hand (`respond!`), so the browser posts the form itself and loads the answer whole | [`main.roc`](main.roc), [`routes/auth/sign-out/`](routes/auth/sign-out), [`Session.roc`](Session.roc), [`Middlewares.roc`](Middlewares.roc) (`sign_in_limit`), [`routes/sign-in/`](routes/sign-in), [`routes/api/sign-in/`](routes/api/sign-in), [`migrations/0003_auth_sessions.sql`](migrations/0003_auth_sessions.sql) |
+| People, when Google's client is set (`GOOGLE_CLIENT_ID`): packages/auth's sign-in, whose `admit!` lets in anyone with a verified address and begins each one's diary. The session is a random token in the `plate_session` cookie (`__Host-plate_session` and `Secure` when the public URL is HTTPS), kept as its hash for 90 days and renewed while it is used. The phone app signs in through a browser tab and comes back (`Auth.back_to_app`). Signing out is a form posting to `/auth/sign-out`, a route that answers by hand (`respond!`), so the browser posts it itself and loads the answer whole | [`Accounts.roc`](Accounts.roc), [`main.roc`](main.roc), [`routes/auth/`](routes/auth), [`routes/sign-in/`](routes/sign-in) |
+| Whose each row is: the diary's middleware (`routes/(diary)/+middleware.roc`, a group around everything but signing in) hands the person on as the context, every function of the store takes them first, and what is another's is a 404. Photos are limited for each person (packages/guard's `Guard.rate_limit`), inside it | [`Middlewares.roc`](Middlewares.roc) (`person`, `photo_limit`), [`Store.roc`](Store.roc), [`migrations/0007_owners.sql`](migrations/0007_owners.sql) |
 
 ## Test it
 
@@ -237,10 +243,12 @@ Over HTTP, they cover:
 - Polish (the pages, the foods, a search with and without its letters), and a language picked;
 - a photo (its estimate, checked and logged as it was left), and a server with no key;
 - the phone app's page, with and without an app;
-- goals (the targets, and a time zone refused), trends and weights, and the password: signing
-  in, the session's row in `auth_sessions` (the token's hash, 90 days), a session that outlives a
-  restart, signing out at `/auth/sign-out`, and the tries limited (the next one refused, 429, and
-  shown on the page).
+- goals (the targets, and a time zone refused), trends and weights;
+- signing in (off to Google with the right redirect URI; the session, its 90 days, a restart
+  outlived; a session whose user is gone; signing out);
+- two people, who can't read, change or log anything of each other's.
+
+Google's own answer isn't played here: packages/auth's tests do that, against a stand-in.
 
 In a browser, in each engine (Chromium, and Gecko: Zen or Firefox; an engine whose browser isn't
 there is skipped): a search that follows the typing, a food's preview as its amount is typed,
@@ -249,11 +257,11 @@ once, a language picked, and a photo made small, estimated, changed and added.
 
 ## Product calls
 
-- **One diary, no accounts.** It is yours: on your machine it is open; anywhere else, set a
-  password. Several people would each run their own.
-- **Sessions are packages/auth's.** The diary kept its own table of sessions (`sessions`) until
-  it moved onto the package; `migrations/0003_auth_sessions.sql` drops that table, so a browser
-  signed in before signs in once more, and nothing else in the diary changes.
+- **A diary each.** Entries, recipes, weights, goals and foods someone made are theirs alone. The
+  USDA's foods, and packets from Open Food Facts, are everyone's. On your own machine, with no
+  sign-in, there is one diary; one kept that way stays its own (`owner` is `me`) once people sign in.
+- **Anyone may sign up.** Each photo costs whoever runs the server money, so photos are limited for
+  each person, and the key should have a spending limit of its own.
 - **An entry keeps what it had.** Editing a food (or a recipe's ingredients) changes what you log
   next, never a past day.
 - **Energy and three macronutrients are tracked.** Fibre, sugars, saturated fat and sodium are on
@@ -267,7 +275,7 @@ once, a language picked, and a photo made small, estimated, changed and added.
 - **A photo's numbers are a guess, and look like one.** Nothing is logged until you have seen them.
   The photo is sent to Anthropic's API, made small first (which also drops where it was taken), and
   Plate doesn't keep it.
-- **A photo costs money, so it is limited**: twenty at once, then twenty an hour, for the whole diary.
+- **A photo costs money, so it is limited**: twenty at once, then twenty an hour, for each person.
 - **A barcode is typed, for now.** See below.
 
 ## What it asked of the platform

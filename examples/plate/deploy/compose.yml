@@ -14,8 +14,10 @@ services:
     volumes: ["data:/app/data"]
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?where Plate is, https://plate.example.com}
-      # Required here: without one, anyone who finds the address reads and writes the diary.
-      PLATE_PASSWORD: ${PLATE_PASSWORD:?a password of yours}
+      # Required here: without them there is no sign-in, and anyone who finds the address reads and
+      # writes the diary.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?the Google OAuth client's id}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?the Google OAuth client's secret}
       # Empty: the photo page says photos are off.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # The release beside this server, whose APK the phone page offers.

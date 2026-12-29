@@ -1,5 +1,5 @@
 import ../../Middlewares
 
-## The diary: when it has a password, someone signed in (or the way to sign in). The sign-in page and
-## its endpoint sit outside this group.
+## The diary: whose it is, someone signed in (or the way to sign in). The sign-in page and its steps
+## sit outside this group.
 middleware = Middlewares.gate

@@ -70,8 +70,8 @@ Write the files for the steps the app uses:
 - `routes/auth/code/+server.roc`: `respond! = |{ request, .. }| Auth.code_route!(request)`
 - `routes/auth/sign-out/+server.roc`: `respond! = |{ request, .. }| Auth.sign_out_route!(request)`
 
-An app that signs people in its own way (a person picked, or examples/plate's one password for the
-whole diary) has no `Steps`: it calls `sign_in!`, and only `Auth.sign_out_route!` for signing out.
+An app that signs people in its own way (a person picked, or one password for
+everyone) has no `Steps`: it calls `sign_in!`, and only `Auth.sign_out_route!` for signing out.
 
 Passwords are kept as Argon2id by the server's host (the platform's `Password`, D-260), with the
 plugin's `password` settings (`Password.default`, OWASP's, unless the app gives its own).

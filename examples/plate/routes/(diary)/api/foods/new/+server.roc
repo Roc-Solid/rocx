@@ -1,5 +1,6 @@
 import pf.Server
 import pf.Endpoint
+import ../../../../../Accounts
 import ../../../../../I18n
 import ../../../../../Links
 import ../../../../../PlateForm
@@ -13,10 +14,10 @@ post_body = PlateForm.food
 ## POST /api/foods/new: a food of your own, from the food form, as its packet says it, kept as what
 ## 100 g of it has; then on to its page, to log it to the day and meal the form was opened for
 ## (its `then_day` and `then_meal` fields). A barcode another food has already is refused.
-post! : { request : Server.Request, params : {}, context : {}, body : PlateForm.Food } => Try(Server.Response, Endpoint.Refusal)
-post! = |{ request, body, .. }| {
+post! : { request : Server.Request, params : {}, context : Accounts.Person, body : PlateForm.Food } => Try(Server.Response, Endpoint.Refusal)
+post! = |{ request, body, context, .. }| {
 	food = body
-	taken = if (food.barcode.is_empty()) Bool.False else Store.by_barcode!(food.barcode)? != Missing
+	taken = if (food.barcode.is_empty()) Bool.False else Store.by_barcode!(context.id, food.barcode)? != Missing
 	if taken {
 		Err(I18n.refused("barcode", "barcode-taken"))
 	} else {
@@ -30,16 +31,19 @@ post! = |{ request, body, .. }| {
 				Err(Missing) => Err(Missing)
 			}
 		id =
-			Store.add_food!({
-				source: Mine,
-				name: food.name,
-				name_pl: "",
-				brand: food.brand,
-				barcode: food.barcode,
-				per100: { kcal: per(food.kcal), protein: per(food.protein), carbs: per(food.carbs), fat: per(food.fat) },
-				extras,
-				portion,
-			})?
+			Store.add_food!(
+				context.id,
+				{
+					source: Mine,
+					name: food.name,
+					name_pl: "",
+					brand: food.brand,
+					barcode: food.barcode,
+					per100: { kcal: per(food.kcal), protein: per(food.protein), carbs: per(food.carbs), fat: per(food.fat) },
+					extras,
+					portion,
+				},
+			)?
 		# Where to go after: the form's own fields, beside the food's.
 		posted = Server.text_of(request)
 		Ok(Server.redirect(Links.food(id, { day: Query.value(posted, "then_day"), meal: Query.value(posted, "then_meal") })))

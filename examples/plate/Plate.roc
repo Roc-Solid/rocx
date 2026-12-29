@@ -156,9 +156,9 @@ Plate := [].{
 	## A recipe in the list: what a serving has.
 	Card : { id : I64, food : I64, name : Str, servings : I64, kcal : Dec, ingredients : I64 }
 
-	## The goals page (`GET /api/goals`): the profile, this year (for its age), and whether the
-	## diary has a password (so it has a way to sign out).
-	Goals : { profile : Plate.Profile, year : I64, locked : Bool }
+	## The goals page (`GET /api/goals`): the profile, this year (for its age), and the
+	## address you signed in with ("" in a diary with no sign-in, which has no way to sign out).
+	Goals : { profile : Plate.Profile, year : I64, email : Str }
 
 	## The trends page (`GET /api/trends?days=30`): each of the last `range` days' totals, the
 	## targets, and the weights in that time.

@@ -134,10 +134,6 @@ PlateForm := [].{
 			_ => []
 		}
 	}
-
-	## The password, when the diary has one.
-	password : Form(Str)
-	password = Form.text("password", [Required, Secret, MaxLength(200)])
 }
 
 ## Whether a barcode is 8 to 14 digits.

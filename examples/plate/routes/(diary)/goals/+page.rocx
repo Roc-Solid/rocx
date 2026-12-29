@@ -90,8 +90,9 @@ Profile := [].{
 				</select>
 				<a class="button quiet" href={Paths.phone}>{say!("goals.phone")}</a>
 			</section>
-			{if goals!().locked {
-				<form method="post" action="/auth/sign-out">
+			{if !goals!().email.is_empty() {
+				<form class="settings" method="post" action="/auth/sign-out">
+					<span class="quiet">{intl!().t("goals.signed_in", [{ name: "email", value: Text(goals!().email) }])}</span>
 					<input type="hidden" name="then" value="/sign-in" />
 					<button class="button quiet" type="submit">{say!("goals.sign_out")}</button>
 				</form>
