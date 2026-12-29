@@ -1,0 +1,415 @@
+import pf.Html
+import pf.Browser
+import pf.Solid exposing [create_effect!, create_memo!, create_signal!, untrack!, use_context!]
+import pf.Router exposing [use_action!, use_search_params!]
+import forms.Issues
+import intl.Intl
+import intl.Language
+import ../../../I18n
+import ../../../Plate
+import ../../../Links
+import ../../../Query
+import ../../../Generated/Api
+import ../../../Generated/Paths
+
+## Foods said aloud: "a Big Mac meal and a coffee". The phone or the browser turns speech into words
+## (`<plate-voice>`: `static/voice.js`; on Android, `android/PlateVoice.kt`), which can be typed or put
+## right too; Claude finds the foods in them (`POST /api/voice`), in the database or on the web; and
+## they are checked here, as a photo's are, before they go to a meal of a day or, asked for one
+## (`?recipe=`), a recipe (`POST /api/spoken`).
+meta = { title: "title.voice" }
+
+view! = |_| {
+	{ intl!, .. } = use_context!(Language.language_context)
+	say! = |key| intl!().t(key, [])
+	address = use_search_params!()
+	recipe! = || address.get!("recipe") ?? ""
+	page! : () => Plate.Microphone
+	page! = create_memo!(|| Api.get_voice({}).with_query(Query.given([{ name: "recipe", value: recipe!() }])).read!())
+	day! = || address.get!("day") ?? page!().today
+	meal! = || Plate.meal_from(address.get!("meal") ?? "") ?? page!().meal
+	back! = || if (recipe!().is_empty()) Links.add({ day: day!(), meal: Plate.meal_id(meal!()), query: "" }) else Paths.recipes_id({ id: I64.from_str(recipe!()) ?? 0 })
+	asking = use_action!(Api.post_voice({}))
+	(said!, set_said!) = create_signal!("")
+	(hearing!, set_hearing!) = create_signal!(Bool.False)
+	# Why the microphone gave nothing, as `unheard` says it.
+	(unheard!, set_unheard!) = create_signal!("")
+	ask! = || {
+		set_unheard!("")
+		asking.send!({ said: said!() })
+	}
+	listens! = |now| {
+		set_hearing!(now == "yes")
+		if now == "yes" {
+			asking.clear!()
+			set_unheard!("")
+		}
+	}
+	heard! = |words| {
+		set_unheard!("")
+		set_said!(words)
+		asking.send!({ said: words })
+	}
+	# What was found, as it is changed here.
+	(items!, set_items!) = create_signal!(untrack!(|| asking.result!().map_ok(|found| found.items) ?? []))
+	create_effect!(
+		|| asking.result!(),
+		|found|
+			match found {
+				Ok({ items, .. }) => {
+					set_items!(items)
+					Browser.focus!("found")
+				}
+				Err(NoResult) => set_items!([])
+			},
+	)
+	<section class="voice">
+		<header>
+			<a class="back" href={back!()} aria-label={if (recipe!().is_empty()) say!("back.search") else say!("voice.back.recipe")}>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
+			</a>
+			<div>
+				<h1>{say!("voice.heading")}</h1>
+				<p class="quiet">{if (page!().recipe.is_empty()) say!("voice.about") else intl!().t("voice.about.recipe", [{ name: "name", value: Text(page!().recipe) }])}</p>
+			</div>
+		</header>
+		{if page!().on {
+			<form class="card ask" method="post" action={asking.url()} on:submit={ask!}>
+				<plate-voice on:hearing.value={listens!} on:words.value={set_said!} on:heard.value={heard!} on:unheard.value={set_unheard!}>
+					<button class="button speak" class:hearing={hearing!()} type="button" disabled={asking.pending!()}>
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4" /></svg>
+						{if (hearing!()) say!("voice.stop") else say!("voice.speak")}
+					</button>
+				</plate-voice>
+				{if !unheard!().is_empty() {
+					<p class="refused" role="alert">{say!("voice.unheard.${unheard!()}")}</p>
+				}}
+				<label for="said">{say!("voice.said")}</label>
+				<input id="said" name="said" maxlength="500" value={said!()} placeholder={say!("voice.said.hint")} autocomplete="off" on:input.value={set_said!} />
+				{match asking.error!() {
+					Ok(problem) => <p class="refused" role="alert">{Said.why(intl!(), problem)}</p>
+					Err(NoError) => <></>
+				}}
+				<button class="button quiet" type="submit" disabled={asking.pending!()}>{if (asking.pending!()) say!("voice.finding") else say!("voice.find")}</button>
+				<p class="quiet small" aria-live="polite">{if (asking.pending!()) say!("voice.wait") else say!("voice.privacy")}</p>
+			</form>
+		} else {
+			<p class="card">{say!("voice.off")}</p>
+		}}
+		{match asking.result!() {
+			Ok(found) =>
+				if found.items.is_empty() {
+					<p class="card" role="status">{say!("voice.nothing")}</p>
+				} else {
+					<section class="card found" aria-labelledby="found">
+						<h2 id="found" tabindex="-1">{say!("voice.found")}</h2>
+						<ul>
+							{...items!().map_with_index(|item, index|
+								<li key={index}>
+									<span class="name">
+										{Plate.full_name(item.thing.name, item.brand)}
+										{if item.food == 0 {
+											<span class="new">
+												{say!("voice.new")}
+												{if !item.source.is_empty() {
+													<> · <a href={item.source} target="_blank" rel="noopener noreferrer">{say!("voice.source")}</a></>
+												}}
+											</span>
+										}}
+									</span>
+									<input class="grams" type="number" min="1" max="5000" step="any" value={Plate.number(item.thing.grams)} aria-label={intl!().t("photo.grams", [{ name: "name", value: Text(item.thing.name) }])} on:change.value={|typed| set_items!(Said.weighed(items!(), index, typed))} />
+									<span class="unit">g</span>
+									<span class="kcal">{I18n.kcal(intl!(), item.thing.kcal)}</span>
+									<button class="remove" type="button" aria-label={intl!().t("photo.leave", [{ name: "name", value: Text(item.thing.name) }])} on:click={|| set_items!(items!().drop_at(index))}>
+										<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+									</button>
+								</li>
+							)}
+						</ul>
+						{if !items!().is_empty() {
+							<Together items!={items!()} comment={found.comment} day!={day!()} meal!={meal!()} recipe!={recipe!()} />
+						} else {
+							<p class="quiet">{say!("photo.all_out")}</p>
+						}}
+					</section>
+				}
+			Err(NoResult) => <></>
+		}}
+	</section>
+}
+
+## What the foods come to, and the form that adds them to the meal or the recipe.
+Together := [].{
+	view! : { items! : () => List(Plate.Spoken), comment : Str, day! : () => Str, meal! : () => Plate.Meal, recipe! : () => Str } => Html
+	view! = |{ items!, comment, day!, meal!, recipe! }| {
+		{ intl!, .. } = use_context!(Language.language_context)
+		say! = |key| intl!().t(key, [])
+		adding = use_action!(Api.post_spoken({}))
+		(chosen!, set_chosen!) = create_signal!(untrack!(|| Plate.meal_id(meal!())))
+		total! = || Plate.sum(items!().map(|item| Plate.of_guess(item.thing)))
+		<div class="together">
+			<p class="total">
+				<strong>{I18n.kcal(intl!(), total!().kcal)}</strong>
+				<span>{intl!().t("macros.line", [{ name: "protein", value: Text(I18n.grams(intl!(), total!().protein)) }, { name: "carbs", value: Text(I18n.grams(intl!(), total!().carbs)) }, { name: "fat", value: Text(I18n.grams(intl!(), total!().fat)) }])}</span>
+			</p>
+			{if !comment.is_empty() {
+				<p class="comment">{comment}</p>
+			}}
+			{if items!().any(|item| item.food == 0) {
+				<p class="quiet small">{say!("voice.new.about")}</p>
+			}}
+			<form method="post" action={adding.url()}>
+				<input type="hidden" name="day" value={day!()} />
+				<input type="hidden" name="recipe" value={recipe!()} />
+				<input type="hidden" name="items" value={Json.to_str(items!())} />
+				{if recipe!().is_empty() {
+					<>
+						<label for="voice-meal">{say!("field.meal")}</label>
+						<select id="voice-meal" name="meal" on:change.value={set_chosen!}>
+							{...Plate.meals.map(|each| <option value={Plate.meal_id(each)} selected={chosen!() == Plate.meal_id(each)}>{I18n.meal(intl!(), each)}</option>)}
+						</select>
+					</>
+				} else {
+					<input type="hidden" name="meal" value={Plate.meal_id(meal!())} />
+				}}
+				{match adding.error!() {
+					Ok(problem) => <p class="refused" role="alert">{Said.why(intl!(), problem)}</p>
+					Err(NoError) => <></>
+				}}
+				<button class="button" type="submit" disabled={adding.pending!()}>{if (adding.pending!()) say!("food.adding") else if (recipe!().is_empty()) I18n.add_to(intl!(), Plate.meal_of(chosen!())) else say!("voice.add.recipe")}</button>
+			</form>
+		</div>
+	}
+
+	<style>
+		.together {
+			display: grid;
+			gap: 0.6rem;
+		}
+
+		p {
+			margin: 0;
+		}
+
+		.total {
+			display: grid;
+			padding: 0.6rem 0.8rem;
+			border-radius: 0.7rem;
+			background: var(--accent-soft);
+		}
+
+		.total strong {
+			font-size: 1.3rem;
+		}
+
+		.total span {
+			color: var(--ink-soft);
+			font-size: 0.85rem;
+		}
+
+		.small {
+			font-size: 0.85rem;
+		}
+
+		.refused {
+			color: var(--over);
+		}
+
+		form {
+			display: grid;
+			gap: 0.5rem;
+		}
+
+		label {
+			font-weight: 600;
+		}
+
+		select {
+			min-height: 2.75rem;
+			padding: 0.4rem 0.5rem;
+			border: 1px solid var(--line-strong);
+			border-radius: 0.55rem;
+		}
+	</style>
+}
+
+## What the page works out as it is used.
+Said := [].{
+
+	## Why it was refused: the endpoint's issue, or what else went wrong.
+	why : Intl, [HttpErr(Str), Refused(U16, Str), BadAnswer(Str)] -> Str
+	why = |intl, problem|
+		match Issues.from_problem(problem) {
+			[] => I18n.problem(intl, problem)
+			issues => Str.join_with(issues.map(|issue| I18n.issue(intl, issue)), " ")
+		}
+
+	## The foods with the one at `index` weighing what was typed; as they were, when that is no weight.
+	weighed : List(Plate.Spoken), U64, Str -> List(Plate.Spoken)
+	weighed = |items, index, typed|
+		match Dec.from_str(typed.trim()) {
+			Ok(grams) if grams > 0.0 and grams <= 5000.0 => items.map_with_index(|item, at| if (at == index) { ..item, thing: Plate.regrammed(item.thing, grams) } else item)
+			_ => items
+		}
+}
+
+<style>
+	.voice {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1rem;
+		max-width: 36rem;
+	}
+
+	header {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.75rem;
+	}
+
+	p {
+		margin: 0;
+	}
+
+	header p {
+		margin-top: 0.2rem;
+	}
+
+	.back {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 2.75rem;
+		height: 2.75rem;
+		border: 1px solid var(--line);
+		border-radius: 50%;
+		background: var(--surface);
+		color: var(--ink-soft);
+	}
+
+	svg {
+		width: 1.1rem;
+		height: 1.1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.ask {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.75rem;
+	}
+
+	plate-voice {
+		display: grid;
+	}
+
+	.speak {
+		min-height: 4rem;
+		font-size: 1.1rem;
+	}
+
+	.speak.hearing {
+		background: var(--over);
+	}
+
+	.new {
+		display: block;
+		color: var(--accent-strong);
+		font-size: 0.8rem;
+		font-weight: 600;
+	}
+
+	.ask label {
+		font-weight: 600;
+	}
+
+	#said {
+		width: 100%;
+		min-height: 2.75rem;
+		padding: 0.4rem 0.6rem;
+		border: 1px solid var(--line-strong);
+		border-radius: 0.55rem;
+	}
+
+	.small {
+		font-size: 0.85rem;
+	}
+
+	.refused {
+		color: var(--over);
+	}
+
+	.found {
+		display: grid;
+		gap: 0.75rem;
+	}
+
+	ul {
+		display: grid;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 4.75rem auto auto auto;
+		align-items: center;
+		gap: 0.4rem;
+		padding: 0.4rem 0;
+		border-top: 1px solid var(--line);
+	}
+
+	.name {
+		font-weight: 550;
+	}
+
+	#found {
+		outline: none;
+		scroll-margin-top: 1rem;
+	}
+
+	.grams {
+		width: 100%;
+		min-height: 2.5rem;
+		padding: 0.35rem 0.5rem;
+		border: 1px solid var(--line-strong);
+		border-radius: 0.55rem;
+		text-align: right;
+	}
+
+	.unit {
+		color: var(--ink-faint);
+	}
+
+	.kcal {
+		min-width: 4.5rem;
+		color: var(--ink-soft);
+		font-size: 0.85rem;
+		font-variant-numeric: tabular-nums;
+		text-align: right;
+		white-space: nowrap;
+	}
+
+	.remove {
+		display: grid;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		padding: 0;
+		border: 0;
+		border-radius: 0.5rem;
+		background: transparent;
+		color: var(--ink-faint);
+		cursor: pointer;
+	}
+
+	.remove:hover {
+		background: var(--over-soft);
+		color: var(--over);
+	}
+</style>

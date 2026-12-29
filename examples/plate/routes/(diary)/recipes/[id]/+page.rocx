@@ -76,6 +76,7 @@ Kitchen := [].{
 				_ => Err(NotRefused)
 			}
 		remove = removes.url()
+		removing = use_action!(Api.post_recipes_id_delete({ id: id }))
 		<article class="kitchen" class:stale={stale!()}>
 			<Title>{recipe!().name} · Plate</Title>
 			<header>
@@ -128,6 +129,10 @@ Kitchen := [].{
 					<input id="q" type="search" name="q" value={query!()} placeholder={say!("recipe.placeholder")} autocomplete="off" on:input.value={set_query!} />
 					<button class="button quiet" type="submit">{say!("search")}</button>
 				</form>
+				<a class="button quiet aloud" href={Query.link(Paths.voice, [{ name: "recipe", value: id.to_str() }])}>
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4" /></svg>
+					{say!("recipe.voice")}
+				</a>
 				<ul class="rows found" aria-label={say!("search.found")}>
 					{...kitchen!().hits.map(|hit|
 						<li key={hit.id}>
@@ -160,6 +165,17 @@ Kitchen := [].{
 					<button class="button quiet" type="submit" disabled={edit.pending!()}>{if (edit.pending!()) say!("saving") else say!("save")}</button>
 				</form>
 			</section>
+			<details class="card gone" open={removing.error!().is_ok()}>
+				<summary>{say!("recipe.delete")}</summary>
+				<p>{say!("recipe.delete.about")}</p>
+				{match removing.error!() {
+					Ok(problem) => <p class="refused" role="alert">{Kitchen.why(intl!(), problem)}</p>
+					Err(_) => <></>
+				}}
+				<form method="post" action={removing.url()}>
+					<button class="button danger" type="submit" disabled={removing.pending!()}>{say!("recipe.delete.sure")}</button>
+				</form>
+			</details>
 		</article>
 	}
 
@@ -304,6 +320,25 @@ NoRecipe := [].{
 		font-size: 0.85rem;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
+	}
+
+	.aloud {
+		margin-top: 0.5rem;
+	}
+
+	.gone summary {
+		color: var(--over);
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.gone p {
+		margin: 0.6rem 0;
+	}
+
+	.danger {
+		border-color: var(--over);
+		background: var(--over);
 	}
 
 	form[method="post"]:not(.pick):not(.about) {

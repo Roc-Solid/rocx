@@ -59,6 +59,10 @@ view! = |_| {
 			<button class="button" type="submit">{say!("search")}</button>
 		</form>
 		<div class="ways">
+			<a class="button quiet" href={Query.link(Paths.voice, [{ name: "day", value: found!().day }, { name: "meal", value: Plate.meal_id(found!().meal) }])}>
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4" /></svg>
+				{say!("add.voice")}
+			</a>
 			<a class="button quiet" href={Query.link(Paths.barcode, [{ name: "day", value: found!().day }, { name: "meal", value: Plate.meal_id(found!().meal) }])}>
 				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M7 5v14M10 5v14M14 5v14M17 5v14M20 5v14" /></svg>
 				{say!("add.barcode")}

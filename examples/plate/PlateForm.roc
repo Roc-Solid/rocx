@@ -134,6 +134,29 @@ PlateForm := [].{
 			_ => []
 		}
 	}
+
+	## The foods someone said, as `spoken` reads them: for a meal on a day, or for a recipe (its id, ""
+	## for none). `items` is their JSON (`sayings` reads it).
+	Spoken : { day : Date, meal : Plate.Meal, recipe : Str, items : Str }
+
+	spoken : Form(PlateForm.Spoken)
+	spoken = {
+		day: Form.date("day", [Min("2000-01-01"), Max("2100-12-31")]),
+		meal: PlateForm.meal("meal"),
+		recipe: Form.text("recipe", [Trim, Matches("^[0-9]*$")]),
+		items: Form.text("items", [Required, MaxLength(30_000)]),
+	}.Form.check_at("items", |it| !PlateForm.sayings(it.items).is_empty(), I18n.custom("voice-items"))
+
+	## The foods in the voice page's JSON; none when any of them can't be.
+	sayings : Str -> List(Plate.Spoken)
+	sayings = |json| {
+		read : Try(List(Plate.Spoken), [InvalidJson(Str)])
+		read = Json.parse(json)
+		match read {
+			Ok(items) if items.len() <= 20 and items.all(Plate.sayable) => items
+			_ => []
+		}
+	}
 }
 
 ## Whether a barcode is 8 to 14 digits.

@@ -4,7 +4,8 @@ A food diary, built with Roc Solid. You log what you eat to a day's four meals, 
 energy against a target, with protein, carbohydrate and fat beside it. Foods come from three places:
 the USDA's reference foods (about 7,500, seeded into its SQLite file), packets looked up by their
 barcode in Open Food Facts, and foods you make yourself from a label. Or take a photo of the plate,
-and Claude estimates what is on it, for you to check and log. Recipes are made from foods
+and Claude estimates what is on it, for you to check and log; or say what you had, and it finds the
+foods in the database, or on the web. Recipes are made from foods, other recipes too,
 and logged like one. Your target is worked out from a profile, and the trends page charts the days
 and your weight.
 
@@ -40,9 +41,9 @@ come from the environment ([`.env.example`](.env.example)):
   own machine. The client is a web application of [Google Cloud's](https://console.cloud.google.com/auth/clients),
   its redirect URI `<where Plate is>/auth/google/callback`. For `http://localhost:8080` set
   `PUBLIC_URL` to that too: a server that isn't told says it is at `127.0.0.1`.
-- `ANTHROPIC_API_KEY=…`: Claude's key, for a photo's estimate (the log says what each one cost).
-  Anyone who signs in may send photos, so give the key's workspace a spending limit.
-  Without it, the photo page says photos are off, and the rest works.
+- `ANTHROPIC_API_KEY=…`: Claude's key, for a photo's estimate and for foods said aloud (the log says
+  what each one cost). Anyone who signs in may use both, so give the key's workspace a spending limit.
+  Without it, the photo and voice pages say they are off, and the rest works.
 - `OFF_URL=…`: where Open Food Facts is asked (the tests point it at a stand-in). The real one
   otherwise.
 
@@ -107,6 +108,8 @@ without them no newer app installs over the one people have.
    Words match from their start, in any order ("chick brea" finds chicken breast). Foods you've
    logged come first, then your recipes and foods, then the plainest names. Before a search, it
    lists the foods logged lately. The chips at the top switch the meal.
+   **Say it** (`/voice`) is another way: "a Big Mac meal". The foods come from the database, or the web
+   when they aren't there, and are yours from then on; a recipe's ingredients can be said too.
    **Photo** (`/photo`) is another way: take a picture or pick one, say what it doesn't show ("fried in
    butter") if you like, and Claude names each thing on it with its grams, energy and macronutrients.
    Correct the grams, leave out what isn't there, then add the rest to a meal.
@@ -180,6 +183,8 @@ Each row names a feature and the file to read for it. Paths are from `examples/p
 | English and Polish with packages/intl: every word in one catalog, plurals (`1 porcja`, `2 porcje`), decimal commas, and the forms' issues (`LiveForm.saying`). The language is the browser's or the phone's, until one is picked on Goals (a cookie), which changes the page where it is | [`I18n.roc`](I18n.roc), [`routes/+layout.rocx`](routes/+layout.rocx), [`routes/api/locale/`](routes/api/locale) |
 | A search in either language, with or without the Polish letters (`jablko` finds *jabłko*) | [`Store.roc`](Store.roc) (`search!`), [`migrations/0004_polish_names.sql`](migrations/0004_polish_names.sql) |
 | A photo's estimate: `Ai.extract_with_cost!` with an image gives a typed record, kept only where it could be a plate of food (`Plate.plausible`). The file is known by its first bytes, never its name | [`Photo.roc`](Photo.roc), [`routes/(diary)/api/photo/+server.roc`](routes/(diary)/api/photo/+server.roc), [`routes/(diary)/photo/+page.rocx`](routes/(diary)/photo/+page.rocx) |
+| Foods said aloud: `Ai.extract_with_tools!` gives Claude a search of the app's own database (a tool) and of the web (`web_searches`), and its last answer is a typed record. A food of the database keeps the database's numbers, and a new one is made only once you add it | [`Voice.roc`](Voice.roc), [`routes/(diary)/api/voice/+server.roc`](routes/(diary)/api/voice/+server.roc), [`routes/(diary)/voice/+page.rocx`](routes/(diary)/voice/+page.rocx) |
+| Speech as text, by the browser or by Android's own dialog, told to the page as events | [`static/voice.js`](static/voice.js), [`android/PlateVoice.kt`](android/PlateVoice.kt) |
 | A custom element with a half for each target: the photo made small before it is sent, on a canvas in a browser and by Android's decoder in the app | [`static/photo.js`](static/photo.js), [`android/PlatePhoto.kt`](android/PlatePhoto.kt) |
 | The device's time zone, in a `zone` cookie that a script writes in a browser and Kotlin in the app, taken once by a diary that has none | [`static/zone.js`](static/zone.js), [`android/PlateZone.kt`](android/PlateZone.kt), [`Middlewares.roc`](Middlewares.roc) (`zoned`) |
 | The app offered to a browser on Android, in the server's own HTML: who asks (the `User-Agent`, a session) and a "Not now" kept in a cookie for 30 days | [`components/AppOffer.rocx`](components/AppOffer.rocx), [`routes/api/app-offer/`](routes/api/app-offer) |
@@ -242,7 +247,9 @@ Over HTTP, they cover:
 - a recipe (its food, its serving, logged, changed; grams refused, said under their food; the
   section's tab marked; an id that isn't a number a 404);
 - Polish (the pages, the foods, a search with and without its letters), and a language picked;
-- a photo (its estimate, checked and logged as it was left), and a server with no key;
+- a photo (its estimate, checked and logged as it was left), foods said aloud, and a server with no
+  key;
+- a recipe deleted, and recipes made with others;
 - the phone app's page, with and without an app, and who is offered the app;
 - goals (the targets, and a time zone refused), trends and weights;
 - signing in (off to Google with the right redirect URI; the session, its 90 days, a restart
@@ -276,7 +283,8 @@ once, a language picked, and a photo made small, estimated, changed and added.
 - **A photo's numbers are a guess, and look like one.** Nothing is logged until you have seen them.
   The photo is sent to Anthropic's API, made small first (which also drops where it was taken), and
   Plate doesn't keep it.
-- **A photo costs money, so it is limited**: twenty at once, then twenty an hour, for each person.
+- **A photo costs money, so it is limited**: twenty at once, then twenty an hour, for each person; what
+  is said, forty.
 - **A barcode is typed, for now.** See below.
 
 ## What it asked of the platform

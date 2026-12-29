@@ -130,6 +130,44 @@ Store := [].{
 			},
 		)
 
+	## The foods someone said, into a meal of a day or a recipe, all of them or none. One the database
+	## hasn't got is made first: a food of the person's own, with its portion, which searches find from
+	## then on.
+	add_spoken! : Str, Intl, [Meal({ day : Str, meal : Plate.Meal }), Recipe(I64)], List(Plate.Spoken) => Try({}, Db.Problem)
+	add_spoken! = |owner, intl, to, items|
+		Db.transaction!(
+			|| {
+				for { food, brand, portion, portion_grams, thing, .. } in items {
+					id =
+						if food > 0 {
+							food
+						} else {
+							Store.add_food!(
+								owner,
+								{
+									source: Mine,
+									name: thing.name.trim(),
+									name_pl: "",
+									brand: brand.trim(),
+									barcode: "",
+									per100: Plate.scaled(Plate.of_guess(thing), 10000.0 / thing.grams),
+									extras: [],
+									portion: if (portion.is_empty() or portion_grams <= 0.0) Err(Missing) else Ok({ label: portion, grams: portion_grams }),
+								},
+							)?
+						}
+					match to {
+						Meal({ day, meal }) => {
+							_ = Store.log!(owner, intl, { food: id, day, meal, count: thing.grams, unit: "g" })?
+							{}
+						}
+						Recipe(recipe) => Store.add_ingredient!(owner, recipe, { food: id.to_str(), grams: thing.grams })?
+					}
+				}
+				Ok({})
+			},
+		)
+
 	## The entry `id` gone, and the day it was on (to go back to). Gone already is no problem: a
 	## delete sent twice deletes once.
 	unlog! : Str, Str => Try(Str, Db.Problem)
@@ -180,7 +218,8 @@ Store := [].{
 	## Foods whose name or brand has words starting with each of `query`'s ("chick brea" finds
 	## chicken breast): those logged most first, then your recipes and foods, then the shortest
 	## names (the plainest: "Bananas, raw" before "Bananas, dehydrated, or banana powder"). `except`
-	## leaves one food out (a recipe searching for its own ingredients; 0 leaves none out).
+	## leaves a recipe's food out, and those of the recipes made with it (a recipe searching for its
+	## own ingredients; 0 leaves none out).
 	##
 	## In Polish the words are looked for in the Polish names too, and those come before foods with
 	## none, the ones that begin with a word asked for first ("ser" finds "Ser brie" before "Pesto",
@@ -192,7 +231,7 @@ Store := [].{
 			Ok([])
 		} else {
 			Db.all!(
-				"select f.id, case when $4 = 'pl' and f.name_pl <> '' then f.name_pl else f.name end as name, f.brand, f.source, f.kcal, coalesce((select case when $4 = 'pl' and label_pl <> '' then label_pl else label end from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from food_words join foods f on f.id = food_words.rowid left join (select food_id, count(*) as used from entries where owner = $6 and food_id is not null group by food_id) u on u.food_id = f.id where food_words match $1 and f.id <> $3 and f.owner in ('', $6) order by coalesce(u.used, 0) desc, case f.source when 'recipe' then 0 when 'mine' then 1 when 'off' then 2 else 3 end, case when $4 <> 'pl' then 0 when f.name_pl = '' then 2 when f.id in (select rowid from food_words where food_words match $5) then 0 else 1 end, length(case when $4 = 'pl' and f.name_pl <> '' then f.name_pl else f.name end), f.name limit $2",
+				"select f.id, case when $4 = 'pl' and f.name_pl <> '' then f.name_pl else f.name end as name, f.brand, f.source, f.kcal, coalesce((select case when $4 = 'pl' and label_pl <> '' then label_pl else label end from portions p where p.food_id = f.id order by position, id limit 1), '') as portion from food_words join foods f on f.id = food_words.rowid left join (select food_id, count(*) as used from entries where owner = $6 and food_id is not null group by food_id) u on u.food_id = f.id where food_words match $1 and f.id not in (${made_with("$3")}) and f.owner in ('', $6) order by coalesce(u.used, 0) desc, case f.source when 'recipe' then 0 when 'mine' then 1 when 'off' then 2 else 3 end, case when $4 <> 'pl' then 0 when f.name_pl = '' then 2 when f.id in (select rowid from food_words where food_words match $5) then 0 else 1 end, length(case when $4 = 'pl' and f.name_pl <> '' then f.name_pl else f.name end), f.name limit $2",
 				[Text("${Store.columns(language)} : (${Str.join_with(asked.map(|word| "\"${word}\"*"), " ")})"), Int(limit.to_i64_wrap()), Int(except), Text(I18n.tag(language)), Text("name_pl : (${Str.join_with(asked.map(|word| "^\"${word}\"*"), " OR ")})"), Text(owner)],
 			)
 				.map_ok(hits)
@@ -326,13 +365,42 @@ Store := [].{
 			},
 		)
 
-	## `grams` of the food `food` added to the recipe `id`, last.
+	## The recipe `id` gone, with its ingredients and the food that logged it. What was eaten of it stays
+	## in the diary, as each entry keeps what it had. One that another recipe is made with stays (`Used`,
+	## with that recipe's name): it would go from there unseen. Gone already is no problem.
+	remove_recipe! : Str, I64 => Try([Removed, Used(Str)], Db.Problem)
+	remove_recipe! = |owner, id|
+		Db.transaction!(
+			|| {
+				found : [Found({ food : I64 }), Missing]
+				found = Db.maybe!("select food_id as food from recipes where id = $1 and owner = $2", [Int(id), Text(owner)])?
+				match found {
+					Missing => Ok(Removed)
+					Found({ food }) => {
+						user : [Found({ name : Str }), Missing]
+						user = Db.maybe!("select r.name from ingredients i join recipes r on r.id = i.recipe_id where i.food_id = $1 order by r.name limit 1", [Int(food)])?
+						match user {
+							Found({ name }) => Ok(Used(name))
+							Missing => {
+								_ = Db.run!("delete from recipes where id = $1", [Int(id)])?
+								_ = Db.run!("delete from foods where id = $1", [Int(food)])?
+								Ok(Removed)
+							}
+						}
+					}
+				}
+			},
+		)
+
+	## `grams` of the food `food` added to the recipe `id`, last. The food can be a recipe's own, so one
+	## can be made with another; not with itself, nor with one that is made with it, however deep
+	## (`NotFound`: its search doesn't offer them).
 	add_ingredient! : Str, I64, { food : Str, grams : Dec } => Try({}, Db.Problem)
 	add_ingredient! = |owner, id, { food, grams }|
 		Db.transaction!(
 			|| {
 				changed = Db.run!(
-					"insert into ingredients (recipe_id, food_id, grams, position) select r.id, f.id, $3, (select coalesce(max(position) + 1, 0) from ingredients where recipe_id = r.id) from recipes r join foods f on f.id = $2 and f.id <> r.food_id and f.owner in ('', $4) where r.id = $1 and r.owner = $4",
+					"insert into ingredients (recipe_id, food_id, grams, position) select r.id, f.id, $3, (select coalesce(max(position) + 1, 0) from ingredients where recipe_id = r.id) from recipes r join foods f on f.id = $2 and f.id not in (${made_with("$1")}) and f.owner in ('', $4) where r.id = $1 and r.owner = $4",
 					[Int(id), Int(number(food)?), Dec(grams), Text(owner)],
 				)?
 				if (changed == 0) Err(NotFound) else Store.mix!(id)
@@ -357,7 +425,8 @@ Store := [].{
 		)
 
 	## The recipe's food (its owner checked by who calls this) made to match its ingredients: what 100 g of the mix has (`Plate.mixed`),
-	## and its one portion, a serving, the whole mix's weight shared by the servings.
+	## and its one portion, a serving, the whole mix's weight shared by the servings. The recipes made
+	## with it follow, and those made with them: none is made with itself (`add_ingredient!`).
 	mix! : I64 => Try({}, Db.Problem)
 	mix! = |recipe| {
 		found : { food : I64, servings : I64 }
@@ -377,10 +446,14 @@ Store := [].{
 		if weight > 0.0 {
 			serving = weight / found.servings.to_dec()
 			_ = Db.run!("insert into portions (food_id, label, label_pl, grams) values ($1, '1 serving', '1 porcja', $2)", [Int(found.food), Dec(serving)])?
-			Ok({})
-		} else {
-			Ok({})
+			{}
 		}
+		users : List({ id : I64 })
+		users = Db.all!("select distinct recipe_id as id from ingredients where food_id = $1", [Int(found.food)])?
+		for user in users {
+			Store.mix!(user.id)?
+		}
+		Ok({})
 	}
 
 	# ---- Targets and trends ----
@@ -459,6 +532,10 @@ Store := [].{
 		)
 	}
 }
+
+## The foods of the recipe whose id is the parameter `recipe`, and of every recipe made with it, however deep: what can't go into it.
+made_with : Str -> Str
+made_with = |recipe| "with recursive up (id, food) as (select id, food_id from recipes where id = ${recipe} union select r.id, r.food_id from up join ingredients i on i.food_id = up.food join recipes r on r.id = i.recipe_id) select food from up"
 
 ## Found foods as the database gives them, their source decoded.
 hits : List({ id : I64, name : Str, brand : Str, source : Str, kcal : Dec, portion : Str }) -> List(Plate.Hit)

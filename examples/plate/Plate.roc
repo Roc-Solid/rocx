@@ -82,6 +82,21 @@ Plate := [].{
 	## nothing to add).
 	Estimate : { items : List(Plate.Guess), comment : Str }
 
+	## A food someone said (`POST /api/voice`), and how much of it: the database's (`food`), or one it
+	## hasn't got (0), with a portion and the page its numbers are from, if any.
+	Spoken : { food : I64, brand : Str, portion : Str, portion_grams : Dec, source : Str, thing : Plate.Guess }
+
+	## What someone said, as foods, and what had to be assumed ("" for nothing).
+	Heard : { items : List(Plate.Spoken), comment : Str }
+
+	## The voice page (`GET /api/voice`): as `Camera`, and the name of the recipe it is for, "" for none.
+	Microphone : { on : Bool, today : Str, meal : Plate.Meal, recipe : Str }
+
+	## Whether a food said can be added: its amount can be eaten, and the rest of it fits a food's form.
+	sayable : Plate.Spoken -> Bool
+	sayable = |{ food, brand, portion, portion_grams, thing, .. }|
+		Plate.plausible(thing) and food >= 0 and brand.count_utf8_bytes() <= 160 and portion.count_utf8_bytes() <= 120 and portion_grams >= 0.0 and portion_grams <= 5000.0
+
 	## The photo page (`GET /api/photo`): whether the server can ask Claude, today, and the meal the
 	## time of day suggests.
 	Camera : { on : Bool, today : Str, meal : Plate.Meal }

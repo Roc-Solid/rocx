@@ -11,7 +11,8 @@ import Store
 ## What runs around the requests, named by directory (D-103): `default` around every one
 ## (routes/+middleware.roc), `gate` around the diary (routes/(diary)/, a group that adds nothing
 ## to the paths: everything but signing in, the phone app's page and the health check), and
-## `photo_limit` around having a photo estimated (routes/(diary)/api/photo/).
+## `photo_limit` around having a photo estimated (routes/(diary)/api/photo/), as
+## `voice_limit` is around working out what was said (routes/(diary)/api/voice/).
 Middlewares := [].{
 
 	## Around every request (a change sent from another site's page the platform refuses first, 403):
@@ -70,6 +71,10 @@ Middlewares := [].{
 	## is paid for (packages/ai's `ai.turn` line says how much). One past it is a 429.
 	photo_limit : Middleware(Accounts.Person, Accounts.Person)
 	photo_limit = Guard.rate_limit({ name: "photo", policy: RateLimit.per_hour(20), key: |request, who| if (request.method == Post) Limit(who.id) else Unlimited })
+
+	## What was said, worked out: forty at once, then forty an hour, for each person, paid for as photos are.
+	voice_limit : Middleware(Accounts.Person, Accounts.Person)
+	voice_limit = Guard.rate_limit({ name: "voice", policy: RateLimit.per_hour(40), key: |request, who| if (request.method == Post) Limit(who.id) else Unlimited })
 
 	## Logs each answer: its method, path, status and time (`Log.info!`), and what it said when it
 	## failed (`Log.error!`): the plain message the client got; why the database failed is the

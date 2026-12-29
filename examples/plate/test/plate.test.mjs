@@ -554,6 +554,128 @@ test("a photo: Claude's estimate, checked, then logged as it was left", async ()
 	}
 });
 
+/** What Claude makes of "zestaw big mac i banan", in these tests: a food of the database, one that isn't, and one that can't be. */
+const ordered = (banana) => ({
+	items: [
+		{ food: banana, grams: 120, name: "", brand: "", portion: "", portion_grams: 0, kcal: 0, protein: 0, carbs: 0, fat: 0, source: "" },
+		{ food: 0, grams: 215, name: "Drwal zz", brand: "McDonald's", portion: "1 kanapka", portion_grams: 215, kcal: 503, protein: 26, carbs: 42, fat: 25, source: "https://example.com/big-mac" },
+		{ food: 99999999, grams: 100, name: "", brand: "", portion: "", portion_grams: 0, kcal: 0, protein: 0, carbs: 0, fat: 0, source: "" },
+	],
+	comment: "",
+});
+
+/** Claude's turns for it: a search of the database, then the answer. */
+function hears(api, banana) {
+	api.turn({ stop: "tool_use", blocks: [{ type: "tool_use", id: "toolu_1", name: "search_foods", input: { query: "banan" } }] });
+	api.turn({ blocks: [{ type: "text", text: JSON.stringify(ordered(banana)) }] });
+}
+
+test("foods said aloud: looked for in the database, then on the web, checked, and added to a meal or a recipe", async () => {
+	const api = await standIn();
+	const file = testSqlite();
+	const server = await startServer(built.server, { statics: built.statics, database: file.url, env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: api.url } });
+	try {
+		const person = server.client({ headers: polish });
+		const banana = await found(person, "banany surowo");
+		(await person.get("/voice?meal=lunch")).dom.getByRole("button", { name: "Mów" });
+		hears(api, banana.id);
+		const heard = await person.submit("/api/voice", { said: "mac donald zestaw big mac i banan" });
+		assert.equal(heard.status, 200);
+		const { items } = JSON.parse(heard.text);
+		assert.deepEqual(items.map((item) => [item.food, item.thing.name, item.thing.grams]), [[banana.id, "Banany, na surowo", 120], [0, "Drwal zz", 215]], "a food there isn't is left out");
+		assert.ok(Math.abs(items[0].thing.kcal - banana.kcal * 1.2) < 0.01, "the database's numbers, not Claude's");
+		// What Claude was given: the search, the web, and what the search found.
+		const [first, second] = api.requests.map((each) => each.body);
+		assert.deepEqual(first.tools.map((tool) => tool.name), ["search_foods", "web_search"]);
+		assert.equal(first.output_config.format.type, "json_schema");
+		assert.match(JSON.stringify(second.messages.at(-1)), /Banany, na surowo/);
+		// Nothing is made or logged until it is added.
+		assert.equal((await person.read("/api/add?q=drwal%20zz")).hits.length, 0);
+		const day = await today(person);
+		await person.get("/voice");
+		const added = await person.post("/api/spoken", { day, meal: "lunch", recipe: "", items: JSON.stringify(items) });
+		assert.equal(added.location, "/");
+		assert.ok((await added.follow()).dom.getByRole("region", { name: "Obiad" }).text.includes("Drwal zz"));
+		// From then on it is in the database, with its portion.
+		const { hits } = await person.read("/api/add?q=drwal%20zz");
+		assert.deepEqual(hits.map((hit) => [hit.name, hit.brand, hit.portion]), [["Drwal zz", "McDonald's", "1 kanapka"]]);
+		assert.ok(Math.abs(hits[0].kcal - 503 / 2.15) < 0.01);
+		assert.deepEqual(await file.sql`select food_id, grams, round(kcal) as kcal from entries order by id desc limit 1`, [{ food_id: hits[0].id, grams: 215, kcal: 503 }]);
+		// Into a recipe.
+		await person.get("/recipes");
+		const recipe = (await person.post("/api/recipes", { name: "Deser", servings: "1" })).location;
+		const id = recipe.split("/").at(-1);
+		assert.match((await person.get(`/voice?recipe=${id}`)).text, /„Deser”/);
+		assert.equal((await person.post("/api/spoken", { day, meal: "lunch", recipe: id, items: JSON.stringify(items.slice(0, 1)) })).location, recipe);
+		assert.deepEqual((await person.read(`/api/recipes/${id}`)).recipe.ingredients.map((each) => [each.name, each.grams]), [["Banany, na surowo", 120]]);
+		// What can't be is refused, and none of it added.
+		const before = await file.sql`select count(*) as n from entries`;
+		const bad = [items[0], { ...items[1], thing: { ...items[1].thing, kcal: 90000 } }];
+		assert.equal((await person.submit("/api/spoken", { day, meal: "lunch", recipe: "", items: JSON.stringify(bad) })).status, 422);
+		assert.equal((await person.submit("/api/spoken", { day, meal: "lunch", recipe: "", items: JSON.stringify([items[1], { ...items[0], food: 99999999 }]) })).status, 404);
+		assert.deepEqual(await file.sql`select count(*) as n from entries`, before);
+		assert.equal((await person.read("/api/add?q=drwal%20zz")).hits.length, 1);
+		assert.match((await person.submit("/api/voice", { said: " " })).text, /voice-none/);
+		assert.match((await person.submit("/api/voice", { said: "a".repeat(1001) })).text, /voice-long/);
+		api.fail(400, "invalid_request_error", "a reason for the log");
+		const failed = await person.submit("/api/voice", { said: "kawa" });
+		assert.match(failed.text, /voice-failed/);
+		assert.doesNotMatch(failed.text, /a reason for the log/);
+	} finally {
+		await server.stop();
+		await file.drop();
+		api.close();
+	}
+});
+
+test("a recipe goes for good, and what was eaten of it stays; one in another recipe is kept", async () => {
+	const file = testSqlite();
+	const server = await startServer(built.server, { statics: built.statics, database: file.url });
+	try {
+		const person = server.client();
+		const make = async (name) => {
+			await person.get("/recipes");
+			return (await person.post("/api/recipes", { name, servings: "1" })).location.split("/").at(-1);
+		};
+		const put = (recipe, food, grams) => person.submit(`/api/recipes/${recipe}/ingredients`, { food: String(food), grams: String(grams) });
+		const kitchen = async (id, query = "") => person.read(`/api/recipes/${id}?q=${query}`);
+		const [sauce, pasta, feast] = [await make("Sauce zz"), await make("Pasta zz"), await make("Feast zz")];
+		const milk = await found(person, "milk whole");
+		await put(sauce, milk.id, 100);
+		const food = async (id) => (await kitchen(id)).recipe.food;
+		await put(pasta, await food(sauce), 100);
+		await put(feast, await food(pasta), 100);
+		const kcal = async (id) => (await kitchen(id)).recipe.ingredients.reduce((sum, each) => sum + each.nutrients.kcal, 0);
+		assert.ok(Math.abs((await kcal(feast)) - milk.kcal) < 0.01);
+		// A recipe changed is changed in those made with it, however deep.
+		const oil = await found(person, "olive oil");
+		await put(sauce, oil.id, 100);
+		assert.ok(Math.abs((await kcal(feast)) - (milk.kcal + oil.kcal) / 2) < 0.01, String(await kcal(feast)));
+		// None is made with itself, by way of another either, and its search doesn't offer it.
+		assert.equal((await put(sauce, await food(feast), 10)).status, 404);
+		assert.equal((await put(sauce, await food(sauce), 10)).status, 404);
+		assert.deepEqual((await kitchen(sauce, "zz")).hits.map((hit) => hit.name), []);
+		assert.deepEqual((await kitchen(feast, "zz")).hits.map((hit) => hit.name).sort(), ["Pasta zz", "Sauce zz"]);
+		// Deleting.
+		const day = await today(person);
+		const eaten = await food(feast);
+		await person.get(`/foods/${eaten}`);
+		await person.post(`/api/foods/${eaten}`, { amount: "100", unit: "g", meal: "lunch", day });
+		assert.match((await person.submit(`/api/recipes/${sauce}/delete`, {})).text, /recipe-used/);
+		(await person.get(`/recipes/${feast}`)).dom.getByText("Delete this recipe");
+		assert.equal((await person.post(`/api/recipes/${feast}/delete`, {})).location, "/recipes");
+		assert.equal((await person.get(`/recipes/${feast}`)).status, 404);
+		assert.equal((await person.read("/api/add?q=feast%20zz")).hits.length, 0);
+		assert.deepEqual((await person.read("/api")).entries.map((entry) => entry.name), ["Feast zz"]);
+		assert.equal((await person.submit(`/api/recipes/${pasta}/delete`, {})).status < 400, true);
+		assert.equal((await person.submit(`/api/recipes/${sauce}/delete`, {})).status < 400, true);
+		assert.deepEqual(await person.read("/api/recipes"), []);
+	} finally {
+		await server.stop();
+		await file.drop();
+	}
+});
+
 test("without a key for Claude the server runs, and the photo page says photos are off", async () => {
 	const person = app.client();
 	const page = await person.get("/photo");
@@ -896,6 +1018,42 @@ eachEngine("in a browser", { parallel: true }, (engine) => {
 			await landed(tab, "/");
 			await tab.findByRole("heading", { level: 1, name: "Today" });
 			assert.deepEqual(await file.sql`select meal, name, grams, kcal from entries`, [{ meal: "lunch", name: "Ryż, ugotowany", grams: 100, kcal: 130 }]);
+			await tab.close();
+		} finally {
+			await server.stop();
+			await file.drop();
+			api.close();
+		}
+	});
+
+	test("foods said to the microphone are found, changed and added", async () => {
+		const api = await standIn();
+		const file = testSqlite();
+		const server = await startServer(built.server, { statics: built.statics, database: file.url, env: { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: api.url } });
+		try {
+			const banana = await found(server.client(), "bananas raw");
+			const tab = await browser.open(`${server.url}/voice?meal=lunch`);
+			await until(() => tab.page.eval("Boolean(window.__rocxReady)"), { what: "the page to be ready" });
+			// The browser's speech recognition, as far as the page can tell: first silence, then words.
+			await tab.page.eval(`window.said = ["", "a big mac and a banana"]; window.SpeechRecognition = class {
+				start() { const words = window.said.shift(); window.lang = this.lang; setTimeout(() => { if (words) this.onresult({ results: [[{ transcript: words }]] }); this.onend(); }, 50); }
+				stop() {}
+			}; 0`);
+			await (await tab.getByRole("button", { name: "Speak" })).click();
+			await tab.findByText("Nothing was heard. Try again.");
+			hears(api, banana.id);
+			await (await tab.getByRole("button", { name: "Speak" })).click();
+			const mac = await tab.findByLabelText("Grams of Drwal zz");
+			assert.equal(await tab.page.eval("window.lang"), "en-US");
+			assert.equal(await tab.page.eval("document.querySelector('#said').value"), "a big mac and a banana");
+			await tab.findByRole("link", { name: "source" });
+			await mac.fill("430");
+			await (await tab.getByRole("button", { name: "Leave out Bananas, raw" })).click();
+			await tab.waitFor((dom) => dom.queryAllByText(/^1,006 kcal$/).length === 2);
+			await (await tab.getByRole("button", { name: "Add to Lunch" })).click();
+			await landed(tab, "/");
+			await tab.findByRole("heading", { level: 1, name: "Today" });
+			assert.deepEqual(await file.sql`select meal, name, grams, round(kcal) as kcal from entries`, [{ meal: "lunch", name: "Drwal zz · McDonald's", grams: 430, kcal: 1006 }]);
 			await tab.close();
 		} finally {
 			await server.stop();
