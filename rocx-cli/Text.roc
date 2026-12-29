@@ -381,7 +381,8 @@ Text := [].{
 		var $i = 0
 		while $i < bytes.len() {
 			b = Text.at(bytes, $i).to_u32()
-			cont = |k| (Text.at(bytes, $i + k).to_u32() % 64)
+			first = $i
+			cont = |k| (Text.at(bytes, first + k).to_u32() % 64)
 			if b < 0x80 {
 				$out = $out.append(b)
 				$i = $i + 1

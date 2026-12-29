@@ -433,16 +433,19 @@ Dev := [].{
 			} else {
 				[]
 			}
+		on_network = $lan
+		opt = $opt
+		port_flag = $port_flag
 		Dev.run!({
 			label: "rocx dev",
 			header!: || {
 				styled = Term.styled!()
-				network = if ($lan) Dev.lan_address!() else ""
+				network = if (on_network) Dev.lan_address!() else ""
 				if styled {
-					Dev.banner!(styled, Fs.basename(dir), "${scheme}://", port, if ($lan) Lan(network) else Here, Fs.read_or_empty!(main))
+					Dev.banner!(styled, Fs.basename(dir), "${scheme}://", port, if (on_network) Lan(network) else Here, Fs.read_or_empty!(main))
 				} else {
 					_ = Stderr.line!("rocx dev: building")
-					if $lan {
+					if on_network {
 						_ = Stderr.line!(if (network.is_empty()) "rocx dev: on this network too (no address found: set ROCX_LAN_IP)" else "rocx dev: on this network at ${scheme}://${network}:${port}")
 					}
 				}
@@ -461,14 +464,14 @@ Dev := [].{
 				} else {
 					Nothing
 				},
-			build!: || Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt: $opt }),
+			build!: || Dev.build_app!({ dir, shown, main, client, server, tools, phone, opt }),
 			serve: Cmd.new(server).args(["--port", port, "--dev"].concat(lan_host).concat(tls_flags).concat(statics).concat(server_flags)),
 			told: "http://127.0.0.1:${port}",
 			settings: settings_file,
 			settings_changed!: || {
 				now = Hosts.env_settings(Fs.read_or_empty!(settings_file))
 				read! = |name| Hosts.setting(Env.var!(name) ?? "", now, name)
-				wanted = Hosts.dev_port($port_flag, read!("PORT"))
+				wanted = Hosts.dev_port(port_flag, read!("PORT"))
 				if wanted != asked {
 					_ = Stderr.line!("rocx dev: the env file's PORT is ${wanted} now; rocx dev serves on ${port} until it starts again")
 				}

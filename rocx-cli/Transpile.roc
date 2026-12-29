@@ -3449,18 +3449,23 @@ Transpile := [].{
 			c = Text.at(src, pos)
 			# The text so far, as items: on the first line that has some, so output lines stay source lines.
 			# `last`: the closing tag follows, so trailing whitespace goes.
+			text_open = $has_text
+			parts_so_far = $parts
+			said_so_far = $said
+			text_from = $text_start
+			preformatted = $st.preformatted
 			flushed = |last| {
-				if !$has_text {
-					return Ok($parts)
+				if !text_open {
+					return Ok(parts_so_far)
 				}
-				first = $parts.all(Transpile.is_line)
-				said = Str.from_utf8_lossy($said)
-				kept = if ($st.preformatted > 0) said else Transpile.collapse_whitespace(said, first, last)
-				content = Transpile.decode_entities(cfg, kept, $text_start)?
-				text_lines = Text.cut(src, $text_start, pos).split_on("\n")
+				first = parts_so_far.all(Transpile.is_line)
+				said = Str.from_utf8_lossy(said_so_far)
+				kept = if (preformatted > 0) said else Transpile.collapse_whitespace(said, first, last)
+				content = Transpile.decode_entities(cfg, kept, text_from)?
+				text_lines = Text.cut(src, text_from, pos).split_on("\n")
 				home = text_lines.find_first_index(|line| Text.trim(line) != "") ?? 0
-				var $out = $parts
-				var $at = $text_start
+				var $out = parts_so_far
+				var $at = text_from
 				var $i = 0
 				for line in text_lines {
 					if $i > 0 {

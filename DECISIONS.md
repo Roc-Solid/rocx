@@ -18963,7 +18963,7 @@ games.remove!(id)              # and put!: kept or forgotten, then shown
 
 ## D-274 The pin moves to the fork on upstream's main of 2026-12-26
 
-**Status.** Current (2026-12-27).
+**Status.** Changed by D-288 (2026-12-29: the pin is on upstream's main of 2026-12-28).
 
 **Context.** The pin (D-262) was upstream's main of 2026-12-24 with 25 commits of the fork's. Upstream has
 since fixed two of its eleven bugs its own way, and one in the larger part. The fork was rebased onto its main
@@ -19591,3 +19591,41 @@ most, and every use would have to change. Columns as a look of `<StackedAreaChar
 
 **Tested.** `just check`; packages/charts' expects, and the components' in the site's; the stories hydrated in Chromium;
 the site's charts tests in both engines.
+
+## D-288 The pin moves to the fork on upstream's main of 2026-12-28
+
+**Status.** Current (2026-12-29).
+
+**Context.** The pin (D-274) was upstream's main of 2026-12-26 with nine fixes. Upstream has since fixed one of
+them its own way and half of another. The fork was rebased onto its main at 23ebd0ab79, and the maintainer asked for
+rocx to build with it.
+
+**Decision.** The pin is bba6a66593, 18 commits on 23ebd0ab79 (`fork-main-2026-12-29` in the fork): eight fixes, each
+after its failing test, and the compiler built as wasm. `roc_nightly` is of the same commit of upstream's.
+
+- **Upstream's own now:** a number one recursive function hands another (`recursive-group-numeral`).
+- **Smaller:** the crash of a specialized build with several workers. Upstream's PR #15112 fixed one of the two memos.
+- **Larger:** a mistake in a field with a default. On this main it crashed the compiler again when a right field with a
+  default stood beside the wrong one, which rocx's move to it found (`mistake-in-field-default`'s `Sibling.roc`).
+
+**What changed for rocx.** Roc refuses a function that uses a `var` of the function around it, as the `var` may change
+after the function is made. 33 places did so: 28 in rocx-cli, 4 in packages (charts, crypto and forms) and one in
+server/platform's `Plugins.roc`. Each reads the `var` into a constant just before the function, or, in a `while`'s
+condition, asks a list (`taken.contains($name)`). None behaves otherwise. The glue is the same.
+
+**What changed for an app.** The same rule: `rows.any(|row| row.id == $id)` is an error, which says to write
+`id = $id` first and use `id`. `rocx check` reports it at the line; there is no rewrite, as the constant's place and
+name are the author's.
+
+And a type that takes the name of an imported one (`Context` in a file with `import pf.Context`) is a
+warning, `type shadowed`, and warnings fail `rocx check`. server/test/app had one.
+
+A package from elsewhere can break on the first rule too: roc-pg 0.5.4 did, so server/examples/roc-pg moves to 0.5.5, its
+release for this compiler.
+
+**Reversible.** Yes: the pin goes back to 43b7454e91. The Roc written for this one builds there too.
+
+**Tested.** On the pin: `just examples-release` (27 apps, 321 tests), `just check`, `glue-check`, `test-rocx`, `test-web`,
+`test-server` (with Postgres), `test-engine`, `site`, `test-site`, `conformance --check`, `lint-rust`. `just compiler-bugs
+nightly-2026-12-28-23ebd0a`: the pin has only `rigid-row-rematch` left, and three of the fork's fixes still show on that
+nightly, as the table in test/compiler-bugs/README.md has them. The Linux compilers ran a program in containers.

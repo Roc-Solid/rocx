@@ -55,9 +55,10 @@ expect {
 	for n in (0).until(10000) {
 		$buckets = $buckets.append(Hash.bucket("user-${n.to_str()}", 4))
 	}
+	buckets = $buckets
 	[0, 1, 2, 3].all(
 		|at| {
-			count = $buckets.keep_if(|bucket| bucket == at).len()
+			count = buckets.keep_if(|bucket| bucket == at).len()
 			count > 2375 and count < 2625
 		},
 	)

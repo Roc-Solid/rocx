@@ -285,13 +285,15 @@ circles = |plugins| {
 			$steps = $steps + 1
 		}
 		match $circle {
-			Ok(path) =>
-				if !path.any(|name| $reported.contains(name)) {
+			Ok(path) => {
+				before = $reported
+				if !path.any(|name| before.contains(name)) {
 					$reported = $reported.concat(path)
 					first = path.first() ?? ""
 					rest = path.drop_first(1).map(|name| "which needs ${name}")
 					$found = $found.append("${first} needs ${Str.join_with(rest, ", ").drop_prefix("which needs ")}")
 				}
+			}
 			Err(_) => {}
 		}
 	}

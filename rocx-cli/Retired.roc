@@ -77,7 +77,8 @@ Retired := [].{
 			for said in retired_in(Line({ code: line, paths }), reading.shorthands, names) {
 				$found = $found.append({ line: $at, said: said })
 			}
-			for found in $tagged.keep_if(|each| each.line == $at) {
+			number = $at
+			for found in $tagged.keep_if(|each| each.line == number) {
 				$found = $found.append(found)
 			}
 		}

@@ -8,7 +8,7 @@
 ## with the database's URL as its context (`--context-file`), for roc-pg to connect to.
 app [program] {
 	pf: platform "../../platform/main.roc",
-	pg: "https://github.com/niclas-ahden/roc-pg/releases/download/0.5.4/Gf5P1QxtUx2T4sW4yCsCNNV8hok8MGSsjEnvALAVJ3Yk.tar.zst",
+	pg: "https://github.com/niclas-ahden/roc-pg/releases/download/0.5.5/7KYcTm8vD1DGuyHvKYDA26E5Sj7rnY8gopdtvgqVW8pN.tar.zst",
 }
 
 import pf.Random

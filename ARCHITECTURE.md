@@ -615,7 +615,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-258 A story's test is given its own part, and `rocx test --browser` opens each story in Chromium
 - D-262 The pin moves to the fork on upstream's main of 2026-12-24 (changed by D-274)
 - D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts (changed by D-267 and D-277)
-- D-274 The pin moves to the fork on upstream's main of 2026-12-26
+- D-274 The pin moves to the fork on upstream's main of 2026-12-26 (changed by D-288)
+- D-288 The pin moves to the fork on upstream's main of 2026-12-28
 
 ### Phones
 

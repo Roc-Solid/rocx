@@ -916,7 +916,8 @@ Build := [].{
 						var $back = at.file
 						var $walking = Bool.True
 						while $walking {
-							match $via.find_first(|each| each.file == $back) {
+							reached = $back
+							match $via.find_first(|each| each.file == reached) {
 								Ok({ step: Some(step), .. }) => {
 									$chain = $chain.prepend(step.written)
 									$back = step.file

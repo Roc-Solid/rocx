@@ -45,7 +45,8 @@ Keys := [].{
 		for key in keys {
 			if !$slots.any(|each| each.name == key) {
 				var $free = 0
-				while $slots.any(|each| each.value == $free) {
+				taken = $slots.map(|each| each.value)
+				while taken.contains($free) {
 					$free = $free + 1
 				}
 				$slots = $slots.append({ name: key, value: $free })

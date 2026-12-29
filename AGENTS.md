@@ -313,6 +313,9 @@ These hold on the pinned compiler:
 - `where`, `var` and `import` are reserved, even as record field names (`var` starts a mutable
   variable, so `|var| …` fails with "expected var name"). A header's words (`app`, `module`,
   `package`, `platform`) aren't, outside the header.
+- A function can't use a `var` of the function around it (`closing over a var`). Read it into a
+  constant first (`count = $count`), and use that. In a `while`'s condition, ask a list instead
+  (`while taken.contains($name)`).
 - A type's method names are in scope across its whole module, so a local or parameter with the
   same name shadows them.
 - A parameter or local with the name of a top-level definition of its file, even one further down

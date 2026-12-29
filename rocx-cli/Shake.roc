@@ -94,13 +94,16 @@ Shake := [].{
 			}
 		}
 		# An import the wasm hasn't, unless kept code names it.
-		gone_members = listed.keep_if(|member| !$keep.contains(member.name)).map(|member| (member.from, member.to))
-		gone_entries = answered.keep_if(|entry| !imported.contains(entry.name) and !$names.contains(entry.name)).map(|entry| (entry.from, entry.to))
+		staying = $keep
+		named = $names
+		gone_members = listed.keep_if(|member| !staying.contains(member.name)).map(|member| (member.from, member.to))
+		gone_entries = answered.keep_if(|entry| !imported.contains(entry.name) and !named.contains(entry.name)).map(|entry| (entry.from, entry.to))
 		gone = gone_members.concat(gone_entries)
 		var $out = List.with_capacity(lines.len())
 		var $at = 0
 		for line in lines {
-			if !gone.any(|(from, to)| $at >= from and $at < to) {
+			number = $at
+			if !gone.any(|(from, to)| number >= from and number < to) {
 				$out = $out.append(line)
 			}
 			$at = $at + 1
@@ -232,7 +235,8 @@ Shake := [].{
 		var $out = []
 		var $at = from
 		while $at < to {
-			if !skipped.any(|(start, end)| $at >= start and $at < end) {
+			number = $at
+			if !skipped.any(|(start, end)| number >= start and number < end) {
 				$out = $out.append(lines.get($at) ?? "")
 			}
 			$at = $at + 1

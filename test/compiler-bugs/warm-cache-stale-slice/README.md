@@ -2,7 +2,7 @@
 
 **Status: fixed in the fork since `rocx-fixes-8`** (D-179, fork branch `fix-warm-cache-stale-slice`).
 A bug in Roc, not in rocx. Upstream's issue is roc-lang/roc#14887, open (#13712 before it, closed);
-its main (03ee713d06, 2026-12-26) still has it.
+its main (23ebd0ab79, 2026-12-28) still has it.
 
 ## In one sentence
 

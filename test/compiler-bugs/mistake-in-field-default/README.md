@@ -1,7 +1,7 @@
 # A mistake in a field's default crashes the compiler
 
-Status: **fixed in the pin** (43b7454e91, D-274; its failing tests are the fork's bfe3e81fe4), and
-since D-262. Upstream's issue roc-lang/roc#14294, open; nightly-2026-12-26-fe36e5c has the bug.
+Status: **fixed in the pin** (bba6a66593, D-288; its failing tests are the fork's 7a612c7d4d), and
+since D-262. Upstream's issue roc-lang/roc#14294, open; nightly-2026-12-28-23ebd0a has the bug.
 
 ## In one sentence
 
@@ -25,7 +25,14 @@ isn't there:
 Page := { items : List(Undeclared) ?? [], count : U64 }
 ```
 
-`./repro.sh` on the nightly, for both:
+`Sibling.roc` has a right field with a default beside the wrong one, which the fix of D-274 missed on
+upstream's main of 2026-12-28:
+
+```roc
+X := { a : Undeclared ?? 1, b : U64 ?? 2 }
+```
+
+`./repro.sh` on the nightly, for each:
 
 ```
 Segmentation fault (SIGSEGV) in the Roc compiler.
@@ -45,6 +52,10 @@ exit 1
 ── ✗ undeclared type ─────────────────────────────────────── Undeclared.roc:1:24
 ── 1 error and 0 warnings ─────────────────────────────────────── Undeclared.roc
 exit 1
+== roc --no-cache Sibling.roc
+── ✗ undeclared type ────────────────────────────────────────── Sibling.roc:1:12
+── 1 error and 0 warnings ────────────────────────────────────────── Sibling.roc
+exit 1
 ```
 
 ## Why it happens
@@ -54,9 +65,12 @@ The compiler writes one procedure for each default a module declares (`seedUnitW
 checker had rejected too, and that one has an error for its type, which nothing can be written for.
 Rejected functions were left out already; rejected defaults weren't.
 
+A mistake in one field's type also drops the whole record from the types a module publishes, so a
+right field beside it had nothing to be written from either (`Sibling.roc`).
+
 ## The fix
 
-A rejected default is left out as well. Nothing misses it: the checker has already replaced what
+A rejected default is left out as well, and so is one beside it. Nothing misses it: the checker has already replaced what
 would have used it with the report.
 
 ## In rocx

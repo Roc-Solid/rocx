@@ -233,7 +233,8 @@ Flow := [].{
 			# it is the arm's line. (Read as the pattern, a comment made it more than a line, and the
 			# match a plain hole, every arm made anew each time its value changed.)
 			$pattern_from = Flow.skip_comments(src, $pattern_from)
-			guard_at = inside.find_first(|t| t.at >= $pattern_from and t.at < arrow.at and Flow.is_word(t, "if"))
+			pattern_from = $pattern_from
+			guard_at = inside.find_first(|t| t.at >= pattern_from and t.at < arrow.at and Flow.is_word(t, "if"))
 			(pattern, guard) =
 				match guard_at {
 					Ok(word) => ({ from: $pattern_from, to: word.at }, Guard({ from: word.at + 2, to: arrow.at }))

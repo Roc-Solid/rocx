@@ -57,9 +57,10 @@ Format := [].{
 					$bumped = $bumped.append(item.index)
 				}
 			}
+			bumped = $bumped
 			List.map2(kept, whole, |value, down| (value, down)).map_with_index(
 				|(value, down), index| {
-					points = if ($bumped.contains(index)) down + 1.0 else down
+					points = if (bumped.contains(index)) down + 1.0 else down
 					if (points == 0.0 and value > 0.0) "<1%" else "${Format.num(points, 0)}%"
 				},
 			)

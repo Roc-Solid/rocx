@@ -629,7 +629,8 @@ Static := [].{
 			$out = $out.append(byte)
 			$i = $i + 1
 			if byte == ' ' or byte == '\n' or byte == '\t' or byte == '\r' {
-				match names.find_first(|name| Text.starts_with_at(bytes, name, $i)) {
+				after = $i
+				match names.find_first(|name| Text.starts_with_at(bytes, name, after)) {
 					Ok(name) if Text.at(bytes, $i + name.len()) != '/' => {
 						# The name and its quote, then the base for the `/`.
 						$out = $out.concat(Text.slice(bytes, $i, $i + name.len() - 1)).concat(with_base)

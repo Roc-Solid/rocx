@@ -62,7 +62,8 @@ Mobile := [].{
 				parts = line.split_on("=")
 				name = Text.trim(parts.first() ?? "")
 				value = Text.trim(Str.join_with(parts.drop_first(1), "="))
-				wrong = |why| Err(Failed("${Mobile.file}:${$number.to_str()}: ${why}"))
+				number = $number
+				wrong = |why| Err(Failed("${Mobile.file}:${number.to_str()}: ${why}"))
 				if parts.len() < 2 {
 					return wrong("${line}: a setting is name=value")
 				}

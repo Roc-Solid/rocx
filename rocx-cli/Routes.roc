@@ -4288,7 +4288,8 @@ Routes := [].{
 						second = 2
 						var $as = base
 						var $i = second
-						while so_far.any(|each| each.as_name == $as) {
+						taken = so_far.map(|each| each.as_name)
+						while taken.contains($as) {
 							$as = "${base}_${$i.to_str()}"
 							$i = $i + 1
 						}

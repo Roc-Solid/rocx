@@ -290,7 +290,8 @@ ServerOnly := [].{
 		var $at = file
 		var $going = Bool.True
 		while $going {
-			match via.find_first(|each| each.file == $at) {
+			reached = $at
+			match via.find_first(|each| each.file == reached) {
 				Ok({ step: Some(step), .. }) => {
 					$chain = $chain.prepend(step)
 					$at = step.file

@@ -513,6 +513,8 @@ would flash by in the default waits for the store's `settled!()`
 - A function of no arguments written with `{}`: it takes `()` (`now! = || …`, called `now!()`,
   typed `() => X`), as `Time.now_millis!()`, `Env.dev!()` and `Db.transaction!(|| …)` do. Options,
   an endpoint's params (`Api.get_x({})`) and a component's props are records, `{}` when empty.
+- A `var` used in a function inside the one that declares it (`rows.any(|row| row.id == $id)`): Roc refuses
+  it. Read it into a constant first (`id = $id`) and use that.
 - Names and values as tuples (`[("days", "30")]`): every such list in the API is a list of
   records, `[{ name: "days", value: "30" }]` (a query, form fields, headers, a span's attributes,
   a metric's labels, a message's arguments); a drag's items are `{ type, value }`.

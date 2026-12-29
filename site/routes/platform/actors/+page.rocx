@@ -70,7 +70,7 @@ view! = |_|
 				also needs the app's context (what <code>init!</code> makes, <code>{"{}"}</code> when it makes
 				nothing), which the platform can't name. So your app names it once, in a module named after the
 				app, with a type for its methods that fills it in:
-				<code>{"Method(kind, input, reply) : Actor.Method(kind, TestApp.Context, input, reply)"}</code>.
+				<code>{"Method(kind, input, reply) : Actor.Method(kind, TestApp.Facts, input, reply)"}</code>.
 				Each method is then a value, <code>{"Actor.method(name, run!)"}</code>, annotated with that type
 				and its kind (<code>{"TestApp.Method(Counter, I64, I64)"}</code>), which makes it that kind's.
 			</p>

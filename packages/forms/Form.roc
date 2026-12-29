@@ -165,7 +165,8 @@ Form(a) := { read : Box(Posted -> Parsed(a)), written : Box(Writing -> Try(Writt
 					for raw in raws {
 						if !raw.trim().is_empty() {
 							got = read_value(raw)
-							$issues = $issues.concat(got.codes.map(|code| Issues.at_field("${name}[${$index.to_str()}]", code)))
+							position = $index
+							$issues = $issues.concat(got.codes.map(|code| Issues.at_field("${name}[${position.to_str()}]", code)))
 							match got.value {
 								Ok(item) => {
 									$items = $items.append(item)
