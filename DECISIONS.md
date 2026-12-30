@@ -19594,7 +19594,7 @@ the site's charts tests in both engines.
 
 ## D-288 The pin moves to the fork on upstream's main of 2026-12-28
 
-**Status.** Current (2026-12-29).
+**Status.** Changed by D-289 (2026-12-30: the pin is on upstream's main of 2026-12-29).
 
 **Context.** The pin (D-274) was upstream's main of 2026-12-26 with nine fixes. Upstream has since fixed one of
 them its own way and half of another. The fork was rebased onto its main at 23ebd0ab79, and the maintainer asked for
@@ -19629,3 +19629,24 @@ release for this compiler.
 `test-server` (with Postgres), `test-engine`, `site`, `test-site`, `conformance --check`, `lint-rust`. `just compiler-bugs
 nightly-2026-12-28-23ebd0a`: the pin has only `rigid-row-rematch` left, and three of the fork's fixes still show on that
 nightly, as the table in test/compiler-bugs/README.md has them. The Linux compilers ran a program in containers.
+
+## D-289 The pin moves to the fork on upstream's main of 2026-12-29
+
+**Status.** Current (2026-12-30).
+
+**Context.** The fork is rebased onto upstream's main as it moves, and rocx's pin follows each time, so that a change of
+upstream's that breaks rocx is found while it is fresh. Upstream added 109 commits in the day after D-288's base.
+
+**Decision.** The pin is 5884cd2923, 18 commits on 75359dc8c4 (`fork-main-2026-12-30` in the fork): the same eight fixes as
+D-288's and the compiler built as wasm, none of them changed. `roc_nightly` stays nightly-2026-12-28-23ebd0a, the newest
+there is, which is a day older than the base.
+
+**What changed for rocx, and for an app.** Nothing: no Roc or Rust here is different for it, and the glue is the same.
+Upstream's part has fixes to closures' captures, to `to_hash` on a derived type, and to when a value is let go of.
+
+**Reversible.** Yes: the pin goes back to bba6a66593.
+
+**Tested.** On the pin: `just examples-release` (27 apps, 392 tests), `just check`, `glue-check`, `test-rocx`, `test-web`,
+`test-server` (with Postgres), `test-engine`, `site`, `test-site`, `conformance --check`, `lint-rust`. `just compiler-bugs
+nightly-2026-12-28-23ebd0a` says what it did for D-288: the pin has only `rigid-row-rematch` left, and three of the fork's
+fixes still show on that nightly. The Linux compilers ran a program in containers.

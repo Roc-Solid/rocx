@@ -1,6 +1,6 @@
 # A mistake in a field's default crashes the compiler
 
-Status: **fixed in the pin** (bba6a66593, D-288; its failing tests are the fork's 7a612c7d4d), and
+Status: **fixed in the pin** (5884cd2923, D-289; its failing tests are the fork's 0d2610d83c), and
 since D-262. Upstream's issue roc-lang/roc#14294, open; nightly-2026-12-28-23ebd0a has the bug.
 
 ## In one sentence

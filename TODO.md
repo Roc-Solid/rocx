@@ -660,7 +660,7 @@ Found by running every example and sample on 2026-12-28 (each seen happen; none 
   fields by hand (site/Middlewares.roc:29, packages' example middlewares). A compiler feature Roc
   doesn't have yet, not something to work around in rocx.
 
-- **The pin is the fork on upstream's main of 2026-12-28** (bba6a66593 on 23ebd0ab79, D-288): eight
+- **The pin is the fork on upstream's main of 2026-12-29** (5884cd2923 on 75359dc8c4, D-289): eight
   fixes, each a commit with a failing test and one with the fix, and the compiler built as wasm.
   test/compiler-bugs/README.md says which of the bugs there upstream has fixed since the last pin.
 - **Still open in the compiler:**

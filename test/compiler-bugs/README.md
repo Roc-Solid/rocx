@@ -17,10 +17,10 @@ what measures it.
 
 ## Where each one stands
 
-The compilers: 43b7454e91 (on upstream's main of 2026-12-26), the pin from D-274 to D-288;
-upstream's nightly-2026-12-28-23ebd0a; and the pin, bba6a66593 (D-288), the fork's fixes on
-upstream's main of 2026-12-28 (23ebd0ab79), each a commit with a failing test and one with the fix.
-Run on 2026-12-29. What older compilers did is in this file's history.
+The compilers: bba6a66593 (on upstream's main of 2026-12-28), the pin from D-288 to D-289;
+upstream's nightly-2026-12-28-23ebd0a; and the pin, 5884cd2923 (D-289), the fork's fixes on
+upstream's main of 2026-12-29 (75359dc8c4), each a commit with a failing test and one with the fix.
+Run on 2026-12-30. What older compilers did is in this file's history.
 
 | Bug | In short | the last pin | nightly-2026-12-28 | the pin |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ Run on 2026-12-29. What older compilers did is in this file's history.
 | [recursive-constant-field-kind](recursive-constant-field-kind/) | an unannotated constant in a recursive group: its record field's slot is built from the field's kind, not its type: a crash (#13549) | ✓ | ✓ | ✓ |
 | [recursive-constant-literal](recursive-constant-literal/) | a constant in a recursive group makes its number literal's type generic: a crash in both strategies (#13549; the nightly refused it) | ✓ | ✓ | ✓ |
 | [recursive-constant-generic-member](recursive-constant-generic-member/) | a constant and an unannotated function in one recursive group fail at run time (#13549, and the fork's nested-literal fix) | ✓ | ✓ | ✓ |
-| [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | 10,112 B | 9,968 B | 9,968 B |
+| [huge-frame-opt-speed](huge-frame-opt-speed/) | specialized stack frames grow with the page (`./repro.sh`'s largest frame) | 9,968 B | 9,968 B | 9,968 B |
 | [literal-misaligned-arm64mac-dev](literal-misaligned-arm64mac-dev/) | a `--opt=dev` archive for arm64mac put its read-only data 4 bytes off when its code's size isn't a multiple of 8, and letting go of a long string literal wrote to a read-only page (SIGBUS); upstream's #13568, fixed in rocx-fixes-7 | ✓ | ✓ | ✓ |
 | [json-to-str-try-nominal](json-to-str-try-nominal/) | writing a record holding a nominal type to JSON crashes the compiler | ✓ | ✓ | ✓ |
 | [list-map-reuse-opt-speed](list-map-reuse-opt-speed/) | `List.map` writes past its items under `--opt=speed` | ✓ | ✓ | ✓ |
@@ -72,9 +72,8 @@ still has: one, `rigid-row-rematch`.
     and whether that shows depends on where memory is. The repro here no longer hits it there. The
     fork's test does, without a cache (a `where` clause of about nine chained requirements, called
     60 times on one record field), as the comment on upstream's issue does.
-- **Fixed upstream since the last pin (1).** `recursive-group-numeral`. The fork no longer carries a
-  fix for it.
-- **Fixed upstream before that (21).** From `descriptor-slot-reused` down. The repros of all 22
+- **Fixed upstream since the last pin.** None.
+- **Fixed upstream before that (22).** From `recursive-group-numeral` down. The repros of all 22
   stay here, so that `just compiler-bugs` says if one comes back.
 - **Changed by upstream's design.** A constant in a recursive group has one type there, where the
   fork made it generic. So `Shapes.roc` (in `constant-forwarded-field-kinds`,

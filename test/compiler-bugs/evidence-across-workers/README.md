@@ -1,6 +1,6 @@
 # A specialized build crashes now and then when it has more than one worker
 
-Status: **fixed in the pin** (bba6a66593, D-288; its failing test is the fork's 8783318e7d), and since
+Status: **fixed in the pin** (5884cd2923, D-289; its failing test is the fork's 698e1c5e1d), and since
 D-262. Upstream's issue is roc-lang/roc#14541. Its PR #15112 fixed one of the two memos, so `Jobs.roc`
 passes on nightly-2026-12-28-23ebd0a too; the fork's test, with more types and constants, still
 crashes there.
