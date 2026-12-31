@@ -19650,3 +19650,46 @@ Upstream's part has fixes to closures' captures, to `to_hash` on a derived type,
 `test-server` (with Postgres), `test-engine`, `site`, `test-site`, `conformance --check`, `lint-rust`. `just compiler-bugs
 nightly-2026-12-28-23ebd0a` says what it did for D-288: the pin has only `rigid-row-rematch` left, and three of the fork's
 fixes still show on that nightly. The Linux compilers ran a program in containers.
+
+## D-290 A chart over time opens and closes around the days it keeps, and its bands come and go
+
+**Status.** Current (2026-12-31).
+
+**Context.** `<LineChart>` and `<StackedAreaChart>` glided to new values of the same points, and jumped when there were
+more points or fewer, or other bands. That is most of what a page of figures does: seven days become thirty, one source
+of several is picked. `<StackedBarChart>` glided its columns, but read `series` and `colors` once, so a page that picked a
+series had to make the chart anew. And a chart that came onto a page already there (another measure picked) just stood
+there, beside others that moved.
+
+**Decision.**
+
+- **More points or fewer.** While some of them are at the same `x`, the points of both are drawn, and the bottom axis
+  glides from its old ends to its new ones: a month opens around the week, whose days close up to its side. A point both
+  have glides to its new value; one only one of them has is as high as it is there. The line is cut at the plot's sides
+  exactly where it crosses them, as steep as it was (`Path.within`), and kept between its top and its foot (`Path.held`).
+  With no `x` in common the chart still jumps: there is nothing to open around.
+- **Bands and series** belong to their names. A new one rises from nothing between the others and a gone one closes up,
+  its edge faded first, as it would lie on the edge that stays. `series` and `colors` of `<StackedBarChart>` are followed
+  as its data is.
+- **`rise`**, on both stacked charts, opens the chart with nothing drawn and has it rise. It is off by default: a page's
+  first render has no frames, so a chart the page opens with would be empty until the browser runs.
+- **Ticks** fade as they come and go, and wait while the axis is still so long that they would stand on each other
+  (`Glide.crowded`).
+- The arithmetic is `Glide`, in the package, for charts of an app's own.
+
+**An app's `x`s decide what is the same day.** Counted from the period's first day, day 0 of a week and of a month are
+different days at one `x`, and the chart would stretch the one into the other. Counted back from today, or as a time,
+each day keeps its place.
+
+**Not done.** `<MultiLineChart>` and `<Sparkline>` still jump with another number of points. The glides run whatever
+`prefers-reduced-motion` says, as they did: Roc has no way to ask (TODO.md).
+
+**Alternatives.** Stretching the old shape into the new one, point by its place: it moves, and says that Monday became the
+3rd. A View Transition's cross-fade of the whole chart: two pictures over each other, and none of what changed.
+
+**Reversible.** Yes: `rise` is new, and without `Glide` the charts jump again.
+
+**Tested.** packages/charts' expects and the components' own; the charts of a page of figures stepped a frame at a time in
+Chromium, and by the clock in Chromium and Gecko, at 1280 and 390 px, with ninety days of three bands: no frame of the
+glide's took over 36 ms. `just check` and `just test-site`. In the Android app on an emulator, which draws the glide as
+fast as it scrolls the same page (about 55 ms a frame there, 69 for the scroll); not on a phone.

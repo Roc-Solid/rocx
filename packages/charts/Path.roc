@@ -66,6 +66,55 @@ Path := [].{
 			"M${xy(start)}${Str.join_with(curves, "")}"
 		}
 
+	## The part of `through`'s line from `from` to `to` across: its points between them, and where it
+	## enters and leaves, as high and as steep as the line is there, so what is left is drawn as it was.
+	within : { points : List((Dec, Dec)), slopes : List(Dec) }, (Dec, Dec) -> { points : List((Dec, Dec)), slopes : List(Dec) }
+	within = |whole, (from, to)| {
+		points = whole.points
+		# Within a hair of an end is at it: a scale's last point is off by a rounding.
+		if points.all(|(x, _)| x >= from - hair and x <= to + hair) {
+			whole
+		} else {
+			curved = whole.slopes.len() == points.len()
+			steep = |i| whole.slopes.get(i) ?? 0.0
+			var $kept = []
+			var $steep = []
+			for { a, b, i } in List.map2(points, points.drop_first(1), |a, b| (a, b)).map_with_index(|(a, b), i| { a, b, i }) {
+				if b.0 > from and a.0 < to {
+					cut = |x| part_at(a, b, if (curved) Ok((steep(i), steep(i + 1))) else Err(Straight), x)
+					if $kept.is_empty() {
+						(first, start) = cut(Dec.max(a.0, from))
+						$kept = [first]
+						$steep = [start]
+					}
+					(next, end) = cut(Dec.min(b.0, to))
+					$kept = $kept.append(next)
+					$steep = $steep.append(end)
+				}
+			}
+			{ points: $kept, slopes: if (curved) $steep else [] }
+		}
+	}
+
+	## `through`'s line held between two heights, `high` the one nearer the top: a point past one is on
+	## it, and the line level there. What an axis not there yet would send off the plot stays on it.
+	held : { points : List((Dec, Dec)), slopes : List(Dec) }, (Dec, Dec) -> { points : List((Dec, Dec)), slopes : List(Dec) }
+	held = |whole, (high, low)| {
+		off = |(_, y)| y < high - hair or y > low + hair
+		if whole.points.any(off) {
+			{
+				points: whole.points.map(|(x, y)| (x, Dec.min(Dec.max(y, high), low))),
+				slopes: List.map2(whole.slopes, whole.points, |steep, point| if (off(point)) 0.0 else steep),
+			}
+		} else {
+			whole
+		}
+	}
+
+	## The region between `through`'s line and the line `y = base` (an axis).
+	under : List((Dec, Dec)), List(Dec), Dec -> Str
+	under = |points, steep, base| close(Path.through(points, steep), points, base)
+
 	## The region between straight segments through `points` and the line `y = base` (an axis),
 	## for an area chart.
 	area : List((Dec, Dec)), Dec -> Str
@@ -94,6 +143,34 @@ Path := [].{
 			edge = |radius, sweep, end| "A${Format.coord(radius)},${Format.coord(radius)} 0 ${large} ${sweep} ${xy(end)}"
 			outside = "M${xy(at(outer, from))}${edge(outer, "1", at(outer, to))}"
 			if (inner > 0.0) "${outside}L${xy(at(inner, to))}${edge(inner, "0", at(inner, from))}Z" else "${outside}L${xy((x, y))}Z"
+		}
+	}
+}
+
+## Less than an SVG's hundredths show.
+hair : Dec
+hair = 0.001
+
+## The point `x` across on the line from `a` to `b`, and how steep the line is there: straight, or the
+## curve with those slopes at its ends.
+part_at : (Dec, Dec), (Dec, Dec), Try((Dec, Dec), [Straight]), Dec -> ((Dec, Dec), Dec)
+part_at = |(x0, y0), (x1, y1), steep, x| {
+	width = x1 - x0
+	if x <= x0 or width == 0.0 {
+		((x0, y0), steep.map_ok(|(m0, _)| m0) ?? 0.0)
+	} else if x >= x1 {
+		((x1, y1), steep.map_ok(|(_, m1)| m1) ?? 0.0)
+	} else {
+		along = (x - x0) / width
+		straight = (y1 - y0) / width
+		match steep {
+			Err(_) => ((x, y0 + straight * (x - x0)), straight)
+			Ok((m0, m1)) => {
+				# The cubic with those ends: y0 + width · (m0·t + square·t² + cube·t³).
+				square = 3.0 * straight - 2.0 * m0 - m1
+				cube = m0 + m1 - 2.0 * straight
+				((x, y0 + width * along * (m0 + along * (square + along * cube))), m0 + along * (2.0 * square + 3.0 * along * cube))
+			}
 		}
 	}
 }
@@ -147,6 +224,15 @@ expect {
 	steep == [4.0, 1.0, -2.0] and Path.through([(0.0, 0.0), (1.0, 3.0), (2.0, 2.0)], steep) == "M0,0C0.33,1.33 0.67,2.67 1,3C1.33,3.33 1.67,2.67 2,2"
 }
 expect Path.through([(0.0, 0.0), (1.0, 1.0)], []) == "M0,0L1,1" and Path.slopes([(0.0, 0.0), (1.0, 1.0)]) == []
+expect Path.under([(0.0, 1.0), (1.0, 2.0)], [], 5.0) == "M0,1L1,2L1,5L0,5Z"
+# A part of a line: straight, it enters and leaves on its segments; whole, it is the line.
+expect Path.within({ points: [(0.0, 0.0), (10.0, 10.0), (20.0, 0.0)], slopes: [] }, (5.0, 12.0)) == { points: [(5.0, 5.0), (10.0, 10.0), (12.0, 8.0)], slopes: [] }
+expect Path.within({ points: [(0.0, 0.0), (10.0, 10.0)], slopes: [] }, (0.0, 10.0)) == { points: [(0.0, 0.0), (10.0, 10.0)], slopes: [] }
+expect Path.within({ points: [(0.0, 0.0), (1.0, 1.0)], slopes: [] }, (5.0, 9.0)) == { points: [], slopes: [] }
+expect Path.held({ points: [(0.0, -5.0), (1.0, 5.0), (2.0, 15.0)], slopes: [3.0, 2.0, 1.0] }, (0.0, 10.0)) == { points: [(0.0, 0.0), (1.0, 5.0), (2.0, 10.0)], slopes: [0.0, 2.0, 0.0] }
+# Curved, it is as high and as steep where it is cut as the curve is there: a flat start and end, cut
+# halfway up.
+expect Path.within({ points: [(0.0, 0.0), (10.0, 10.0)], slopes: [0.0, 0.0] }, (5.0, 10.0)) == { points: [(5.0, 5.0), (10.0, 10.0)], slopes: [1.5, 0.0] }
 expect Path.arc({ x: 0.0, y: 0.0, inner: 0.0, outer: 10.0, from: 0.0, to: 0.25 }) == "M0,-10A10,10 0 0 1 10,0L0,0Z"
 expect Path.arc({ x: 50.0, y: 50.0, inner: 20.0, outer: 40.0, from: 0.25, to: 1.0 }) == "M90,50A40,40 0 1 1 50,10L50,30A20,20 0 1 0 70,50Z"
 expect Path.arc({ x: 0.0, y: 0.0, inner: 0.0, outer: 10.0, from: 0.5, to: 0.5 }) == ""

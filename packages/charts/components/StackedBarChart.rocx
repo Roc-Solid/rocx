@@ -4,6 +4,7 @@ import pf.Transition
 import charts.Band
 import charts.Ease
 import charts.Format
+import charts.Glide
 import charts.Keys
 import charts.Pick
 import charts.Scale
@@ -15,7 +16,8 @@ import charts.Ticks
 ## lines on whole numbers alone. When the data
 ## changes, each part of each column glides to its new size, a frame at a time: a column is its
 ## label's, so a new one grows from the axis as the others make room, and one whose label is gone
-## shrinks into the axis as it fades. Once they are there, nothing runs. Pointing at a column, or
+## shrinks into the axis as it fades. A part is its series', so with other `series` a new one's grow and
+## those of one that is gone close up. Once they are there, nothing runs. Pointing at a column, or
 ## reaching it with Tab, shows its total. With more columns than their labels have room for (a month
 ## of days), every second, third or later one has its label, and the one pointed at always.
 ##
@@ -25,7 +27,9 @@ import charts.Ticks
 ## given none, or `""`, has the chart's for its place (`--chart-1` to `--chart-5`: a sixth series
 ## shares one). `legend` (on unless said) can leave the legend out, for a page that names the series
 ## elsewhere: then a box beside the column pointed at says its label and each series' value. A value
-## below zero counts as zero.
+## below zero counts as zero. `rise` (off unless said) opens the chart with nothing drawn and has the
+## columns grow from the axis: for one that comes onto a page already there. A page's first render has
+## no frames, so there it would stay empty until the browser runs.
 StackedBarChart := [].{
 
 	## A column: its label, and a value for each series, the first at the bottom.
@@ -34,22 +38,27 @@ StackedBarChart := [].{
 	## A column and its key: its label, numbered when another column before it has the same one.
 	Row : { key : Str, column : StackedBarChart.Column }
 
-	## A column as drawn: its values, and its slot (0 for the first), on their way to the data's.
+	## A series: its key (its name, numbered when another before it has the same one), its name, its
+	## place among them, and its colour (`""` for the chart's own for that place).
+	Series : { key : Str, name : Str, place : U64, color : Str }
+
+	## A column as drawn: its value of each series drawn, and its slot (0 for the first), on their way to
+	## the data's.
 	Placed : { key : Str, values : List(Dec), slot : Dec }
 
-	## What is drawn: the columns, how many slots there are, and the axis's ends.
-	Drawn : { columns : List(StackedBarChart.Placed), count : Dec, domain : (Dec, Dec) }
+	## What is drawn: the series, the columns, how many slots there are, and the axis's ends.
+	Drawn : { series : List(StackedBarChart.Series), columns : List(StackedBarChart.Placed), count : Dec, domain : (Dec, Dec) }
 
-	Props := { data! : () => List(StackedBarChart.Column), series : List(Str), label : Str, format : (Dec -> Str) ?? Format.short, padding : Dec ?? 0.3, colors : List(Str) ?? [], legend : Bool ?? Bool.True }
+	Props := { data! : () => List(StackedBarChart.Column), series : List(Str), label : Str, format : (Dec -> Str) ?? Format.short, padding : Dec ?? 0.3, colors : List(Str) ?? [], legend : Bool ?? Bool.True, rise : Bool ?? Bool.False }
 
 	view! : Props => Html
 	view! = |props| {
 		data! = props.data!
 		format = props.format
-		parts = props.series.len()
-		rows! = create_memo!(|| StackedBarChart.keyed(data!(), parts))
-		goal! = create_memo!(|| StackedBarChart.place(rows!()))
-		(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
+		series! = create_memo!(|| StackedBarChart.named(props.series, props.colors))
+		rows! = create_memo!(|| StackedBarChart.keyed(data!(), series!().len()))
+		goal! = create_memo!(|| StackedBarChart.place(rows!(), series!()))
+		(drawn!, set_drawn!) = create_signal!(untrack!(|| if (props.rise) { ..goal!(), columns: [] } else goal!()))
 		(pick!, set_pick!) = create_signal!(Pick.none)
 		hover! = create_memo!(|| Pick.shown(pick!()))
 		# The one whose slot the pointer is in, by where the data puts it.
@@ -59,10 +68,24 @@ StackedBarChart := [].{
 		}
 		y! = create_memo!(|| Scale.linear(drawn!().domain, (bottom, top)))
 		x! = create_memo!(|| Band.band(drawn!().count, (left, right), props.padding))
-		placed! = |key| StackedBarChart.placed(drawn!(), goal!(), key, parts)
-		# A part goes from what is under it to that and its own value.
-		under! = |key, part| placed!(key).values.take_first(part).fold(0.0, |sum, value| sum + value)
-		own! = |key, part| placed!(key).values.get(part) ?? 0.0
+		placed! = |key| StackedBarChart.placed(drawn!(), goal!(), key)
+		# The data's series, and those on their way out.
+		shown! = create_memo!(|| Keys.merge(drawn!().series.map(|one| one.key), series!().map(|one| one.key)))
+		series_of! = |key| StackedBarChart.series_of(goal!(), drawn!(), key)
+		# A part goes from what is under it to that and its own value: none of a series not drawn yet.
+		part_at! = |part| drawn!().series.find_first_index(|one| one.key == part)
+		under! = |key, part| {
+			match part_at!(part) {
+				Ok(at) => placed!(key).values.take_first(at).fold(0.0, |sum, value| sum + value)
+				Err(_) => 0.0
+			}
+		}
+		own! = |key, part| {
+			match part_at!(part) {
+				Ok(at) => placed!(key).values.get(at) ?? 0.0
+				Err(_) => 0.0
+			}
+		}
 		part_top! = |key, part| y!().at(under!(key, part) + own!(key, part))
 		part_height! = |key, part| y!().at(under!(key, part)) - part_top!(key, part)
 		row_of! = |key| rows!().find_first(|row| row.key == key).map_ok(|row| row.column) ?? { label: "", values: [] }
@@ -91,32 +114,32 @@ StackedBarChart := [].{
 		create_effect!(
 			moving!,
 			|on| if on {
-				on_frame!(|ms| set_drawn!(StackedBarChart.glide(drawn!(), goal!(), ms, parts)))
+				on_frame!(|ms| set_drawn!(StackedBarChart.glide(drawn!(), goal!(), ms)))
 			},
 		)
 		<figure class="stacked-chart">
 			<ul class="legend" class:off={!props.legend} aria-hidden="true">
-				{...props.series.map_with_index(|name, i|
-					<li key={i} data-slot={slot_of(i)} style:--part={color_of(props.colors, i)}><span class="swatch"></span>{name}</li>
+				{...series!().map(|one|
+					<li key={one.key} data-slot={slot_of(one.place)} style:--part={one.color}><span class="swatch"></span>{one.name}</li>
 				)}
 			</ul>
 			<div class="plot">
 			<svg viewBox="0 0 640 320" role="group" aria-label={props.label} class:sparse={every!() > 1} class:spotting={spotted!()}>
 				<g class="ticks" aria-hidden="true">
 					{...StackedBarChart.ticks(goal!()).map(|tick|
-						<g key={Format.num(tick, 9)} class:out={StackedBarChart.outside(drawn!().domain, tick)}>
+						<g key={Format.num(tick, 9)} class:out={StackedBarChart.outside(drawn!().domain, goal!().domain, tick)} transition={Transition.fade}>
 							<line x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(tick))} y2={Format.coord(y!().at(tick))} />
 							<text x={Format.coord(left - 8.0)} y={Format.coord(y!().at(tick))} dy="0.32em">{format(tick)}</text>
 						</g>
 					)}
 				</g>
-				{# Each part of each column: kept by its column's key and its place in the column. }
-				{...StackedBarChart.pieces(rows!(), parts).map(|piece|
-					<rect key={"${piece.key}|${piece.part.to_str()}"}
+				{# Each part of each column: kept by its column's key and its series'. }
+				{...StackedBarChart.pieces(rows!(), shown!()).map(|piece|
+					<rect key={"${piece.key}|${piece.part}"}
 						class="part"
 						class:active={hover!() == Ok(piece.key)}
-						data-slot={slot_of(piece.part)}
-						style:--part={color_of(props.colors, piece.part)}
+						data-slot={slot_of(series_of!(piece.part).place)}
+						style:--part={series_of!(piece.part).color}
 						x={Format.coord(x!().at(placed!(piece.key).slot))}
 						y={Format.coord(part_top!(piece.key, piece.part))}
 						width={Format.coord(x!().width())}
@@ -161,11 +184,11 @@ StackedBarChart := [].{
 					<div class="tip" class:flip={StackedBarChart.flips(spot!().at)} style:left={StackedBarChart.tip_left(spot!().at)} aria-hidden="true">
 						<div class="when">{spot!().column.label}</div>
 						<ul>
-							{...props.series.map_with_index(|name, i|
-								<li key={i} data-slot={slot_of(i)} style:--part={color_of(props.colors, i)}>
+							{...series!().map(|one|
+								<li key={one.key} data-slot={slot_of(one.place)} style:--part={one.color}>
 									<span class="swatch"></span>
-									<span class="name">{name}</span>
-									<strong class="amount">{format(spot!().column.values.get(i) ?? 0.0)}</strong>
+									<span class="name">{one.name}</span>
+									<strong class="amount">{format(spot!().column.values.get(one.place) ?? 0.0)}</strong>
 								</li>
 							)}
 						</ul>
@@ -175,6 +198,14 @@ StackedBarChart := [].{
 		</figure>
 	}
 
+	## The series as given, each with its key, its place and its colour.
+	named : List(Str), List(Str) -> List(StackedBarChart.Series)
+	named = |names, given| List.map2(Keys.unique(names), names, |key, name| { key, name }).map_with_index(|{ key, name }, i| { key, name, place: i, color: color_of(given, i) })
+
+	## A series by its key: the data's, or, on its way out, as drawn.
+	series_of : StackedBarChart.Drawn, StackedBarChart.Drawn, Str -> StackedBarChart.Series
+	series_of = |goal, drawn, key| goal.series.find_first(|one| one.key == key) ?? (drawn.series.find_first(|one| one.key == key) ?? { key, name: key, place: 0, color: "" })
+
 	## Each column with its key, and as many values as there are series (a missing one is zero, a
 	## value below zero counts as zero).
 	keyed : List(StackedBarChart.Column), U64 -> List(StackedBarChart.Row)
@@ -183,17 +214,18 @@ StackedBarChart := [].{
 		List.map2(Keys.unique(fitted.map(|column| column.label)), fitted, |key, column| { key, column })
 	}
 
-	## Each column's parts, the first (the bottom one) first.
-	pieces : List(StackedBarChart.Row), U64 -> List({ key : Str, part : U64 })
-	pieces = |rows, parts| rows.join_map(|row| List.repeat(row.key, parts).map_with_index(|key, part| { key, part }))
+	## Each column's parts, one for each of the series, the first (the bottom one) first.
+	pieces : List(StackedBarChart.Row), List(Str) -> List({ key : Str, part : Str })
+	pieces = |rows, parts| rows.join_map(|row| parts.map(|part| { key: row.key, part }))
 
 	## Where the columns go: each in its slot, on an axis from zero to the tallest, widened to round
 	## numbers.
-	place : List(StackedBarChart.Row) -> StackedBarChart.Drawn
-	place = |rows| {
+	place : List(StackedBarChart.Row), List(StackedBarChart.Series) -> StackedBarChart.Drawn
+	place = |rows, series| {
 		tallest = rows.fold(0.0, |most, row| Dec.max(most, row.column.values.fold(0.0, |sum, value| sum + value)))
 		domain = if (tallest > 0.0) Ticks.nice(0.0, tallest, tick_count) else (0.0, 1.0)
 		{
+			series,
 			columns: rows.map_with_index(|row, i| { key: row.key, values: row.column.values, slot: i.to_dec() }),
 			count: rows.len().to_dec(),
 			domain,
@@ -224,36 +256,51 @@ StackedBarChart := [].{
 	flips = |x| x > (left + right) / 2.0
 
 	## Where the column with `key` is drawn now: as drawn, or, not drawn yet, nothing in its slot.
-	placed : StackedBarChart.Drawn, StackedBarChart.Drawn, Str, U64 -> StackedBarChart.Placed
-	placed = |drawn, goal, key, parts|
+	placed : StackedBarChart.Drawn, StackedBarChart.Drawn, Str -> StackedBarChart.Placed
+	placed = |drawn, goal, key|
 		match drawn.columns.find_first(|column| column.key == key) {
 			Ok(column) => column
 			Err(_) => {
 				slot = goal.columns.find_first(|column| column.key == key).map_ok(|column| column.slot) ?? 0.0
-				{ key, values: List.repeat(0.0, parts), slot }
+				{ key, values: List.repeat(0.0, drawn.series.len()), slot }
 			}
 		}
 
-	## A frame's way from `drawn` toward `goal`: each part toward its value, each column toward its
-	## slot, and the axis toward its ends.
-	glide : StackedBarChart.Drawn, StackedBarChart.Drawn, F64, U64 -> StackedBarChart.Drawn
-	glide = |drawn, goal, ms, parts| {
+	## A frame's way from `drawn` toward `goal`: each part toward its value (one of a series the data no
+	## longer has, toward nothing), each column toward its slot, and the axis toward its ends.
+	glide : StackedBarChart.Drawn, StackedBarChart.Drawn, F64 -> StackedBarChart.Drawn
+	glide = |drawn, goal, ms| {
 		(d0, d1) = drawn.domain
 		(g0, g1) = goal.domain
 		# Within a five-hundredth of the axis is there: under a pixel. So is a hundredth of a slot.
 		close = (g1 - g0) / 500.0
 		near = 0.01
+		series = Keys.merge(drawn.series.map(|one| one.key), goal.series.map(|one| one.key)).map(|key| StackedBarChart.series_of(goal, drawn, key))
+		# Each series' place among a column's values, as drawn and in the data.
+		was_at = series.map(|one| drawn.series.find_first_index(|other| other.key == one.key))
+		now_at = series.map(|one| goal.series.find_first_index(|other| other.key == one.key))
+		part = |values, at| {
+			match at {
+				Ok(i) => values.get(i) ?? 0.0
+				Err(_) => 0.0
+			}
+		}
+		columns = goal.columns.map(
+			|column| {
+				from = StackedBarChart.placed(drawn, goal, column.key)
+				{
+					key: column.key,
+					values: List.map2(was_at, now_at, |was, now| Ease.toward(part(from.values, was), part(column.values, now), ms, close)),
+					slot: Ease.toward(from.slot, column.slot, ms, near),
+				}
+			},
+		)
+		# A series that is gone goes from the list once none of it is left.
+		left_over = series.map_with_index(|one, i| goal.series.any(|other| other.key == one.key) or columns.any(|column| (column.values.get(i) ?? 0.0) > 0.0))
+		kept = |list| List.map2(list, left_over, |one, keep| { one, keep }).keep_if(|each| each.keep).map(|each| each.one)
 		{
-			columns: goal.columns.map(
-				|column| {
-					from = StackedBarChart.placed(drawn, goal, column.key, parts)
-					{
-						key: column.key,
-						values: List.map2(from.values, column.values, |was, value| Ease.toward(was, value, ms, close)),
-						slot: Ease.toward(from.slot, column.slot, ms, near),
-					}
-				},
-			),
+			series: kept(series),
+			columns: columns.map(|column| { ..column, values: kept(column.values) }),
 			count: Ease.toward(drawn.count, goal.count, ms, near),
 			domain: (Ease.toward(d0, g0, ms, close), Ease.toward(d1, g1, ms, close)),
 		}
@@ -266,9 +313,10 @@ StackedBarChart := [].{
 		Ticks.for_values(from, to, tick_count, drawn.columns.join_map(|column| column.values))
 	}
 
-	## Whether a tick is off the axis as drawn: one the axis is gliding toward, faded until it is on.
-	outside : (Dec, Dec), Dec -> Bool
-	outside = |(from, to), tick| tick < Dec.min(from, to) or tick > Dec.max(from, to)
+	## Whether a tick is off the axis as drawn, or too near the others (`Glide.crowded`): one the axis is
+	## gliding toward, faded until it is on.
+	outside : (Dec, Dec), (Dec, Dec), Dec -> Bool
+	outside = |(from, to), goal, tick| tick < Dec.min(from, to) or tick > Dec.max(from, to) or Glide.crowded((from, to), goal)
 
 	<story name="With its legend">
 		<StackedBarChart data!={|| story_month.take_first(6)} series={story_series} label="Orders each day, by shop" />
@@ -540,5 +588,23 @@ expect StackedBarChart.every([]) == 1
 expect StackedBarChart.nth(["a", "b", "c", "d", "e"], 2) == ["a", "c", "e"]
 
 # Orders are whole: no line at half an order.
-expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [1.0, 1.0] }], 2))) == [0.0, 1.0, 2.0]
-expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [0.5, 1.5] }], 2))) == [0.0, 0.5, 1.0, 1.5, 2.0]
+expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [1.0, 1.0] }], 2), [])) == [0.0, 1.0, 2.0]
+expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [0.5, 1.5] }], 2), [])) == [0.0, 0.5, 1.0, 1.5, 2.0]
+
+# Other series: a part of one that is gone closes up a fifth of the way a frame, and one that comes
+# grows from nothing; none of the gone one is left once it is closed.
+expect {
+	placed = |names, values| {
+		series = StackedBarChart.named(names, ["red", "blue"])
+		StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values }], series.len()), series)
+	}
+	both = placed(["Harbour", "Station"], [10.0, 5.0])
+	other = placed(["Station", "Market"], [5.0, 10.0])
+	moved = StackedBarChart.glide(both, other, 16.0)
+	moved.series.map(|one| (one.key, one.color)) == [("Harbour", "red"), ("Station", "red"), ("Market", "blue")]
+		and moved.columns.map(|column| column.values) == [[8.0, 5.0, 2.0]]
+		and StackedBarChart.glide(both, other, 80.0) == other
+}
+
+# Two series of one name are two.
+expect StackedBarChart.named(["Harbour", "Harbour"], ["red"]) == [{ key: "Harbour", name: "Harbour", place: 0, color: "red" }, { key: "Harbour#1", name: "Harbour", place: 1, color: "" }]

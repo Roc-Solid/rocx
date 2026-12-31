@@ -3,7 +3,9 @@
 Bar, stacked bar, line, stacked area, multi-line, sparkline, donut, scatter, heatmap and candlestick charts
 for Roc Solid apps, drawn as SVG. The server renders them into the page and the browser hydrates them like any
 other component. When the data changes, a chart glides to it, a frame at a time; once it gets
-there, nothing runs.
+there, nothing runs. A week that becomes a month opens around the days both have (`<LineChart>`,
+`<StackedAreaChart>`), and a band or a series that comes or goes rises or closes up between the others
+(`<StackedAreaChart>`, `<StackedBarChart>`).
 
 The docs site's [Charts page](https://roc-solid.github.io/ecosystem/charts) is the reference: each
 chart live, with buttons that give it other data and restyle it three ways, every prop, how they
@@ -28,9 +30,9 @@ import it as it is (`import charts.Format`).
 | Component | Props |
 |---|---|
 | `<BarChart>` | `data! : () => List(BarChart.Bar)`, `label`, `format`, `padding` |
-| `<StackedBarChart>` | `data! : () => List(StackedBarChart.Column)`, `series`, `label`, `format`, `padding`, `colors`, `legend` |
+| `<StackedBarChart>` | `data! : () => List(StackedBarChart.Column)`, `series`, `label`, `format`, `padding`, `colors`, `legend`, `rise` |
 | `<LineChart>` | `data! : () => List(LineChart.Point)`, `label`, `format`, `format_x`, `smooth` |
-| `<StackedAreaChart>` | `data! : () => StackedAreaChart.Data`, `label`, `format`, `format_x`, `smooth`, `resting`, `legend` |
+| `<StackedAreaChart>` | `data! : () => StackedAreaChart.Data`, `label`, `format`, `format_x`, `smooth`, `resting`, `legend`, `rise` |
 | `<MultiLineChart>` | `data! : () => MultiLineChart.Data`, `label`, `format`, `format_x`, `smooth`, `legend` |
 | `<Sparkline>` | `data! : () => List(Dec)`, `label! : () => Str` |
 | `<DonutChart>` | `data! : () => List(DonutChart.Slice)`, `label`, `format`, `total`, `thickness`, `legend` |
@@ -39,9 +41,13 @@ import it as it is (`import charts.Format`).
 | `<CandleChart>` | `data! : () => List(Candles.Candle)`, `marks!`, `picked!`, `pick!`, `rules!`, `label`, `format`, `format_amount`, `format_change`, `note`, `look`, `words`, `range`, children |
 
 The arithmetic they draw with, for charts of your own, is `Scale`, `Band`, `Ticks`, `Path`,
-`Format`, `Ease`, `Keys`, `Pick` (which mark someone looks at) and `Candles` (sessions as weeks and months, a range moved and zoomed,
+`Format`, `Ease`, `Glide` (from some points to more of them, or fewer), `Keys`, `Pick` (which mark someone looks at) and `Candles` (sessions as weeks and months, a range moved and zoomed,
 marks on their days, rules where quarters
 begin, the candles' paths).
+
+`rise` is for a chart that comes onto a page already there (another measure picked, a tab opened): it opens
+with nothing drawn and rises to its data. Leave it off for a chart the page opens with: a page's first
+render has no frames, so the chart would be empty until the browser runs.
 
 `<CandleChart>` doesn't glide when its data changes, as the others do: it draws thousands of
 sessions as four paths, and a new one just appears. Its controls' words are English unless

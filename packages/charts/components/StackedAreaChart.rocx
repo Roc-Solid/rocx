@@ -1,7 +1,9 @@
 import pf.Html
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!, untrack!]
+import pf.Transition
 import charts.Ease
 import charts.Format
+import charts.Glide
 import charts.Keys
 import charts.Path
 import charts.Pick
@@ -16,7 +18,9 @@ import charts.Ticks
 ## more than one band, its share of the whole (whole percents that add up to 100, as a donut's): at
 ## the point nearest the pointer, whose whole shows over the plot and whose `x` on the axis along the
 ## bottom, and while none is, as `resting` says. When the data changes, the bands glide to it a
-## frame at a time, as `<LineChart>`'s line does; once they are there, nothing runs.
+## frame at a time, as `<LineChart>`'s line does: a band that comes rises between the others, one that
+## goes closes up, and with more points or fewer, some of them the same (a month after a week), the
+## axis along the bottom opens or closes around those. Once they are there, nothing runs.
 ##
 ## A band is in the colour the data gives it (`color`: any CSS colour, `"#c0392b"` or
 ## `"var(--brand)"`), or, given none, the chart's for its place (`--chart-1` for the first, to
@@ -27,7 +31,9 @@ import charts.Ticks
 ## all their points' added up (`Sum`: of a count each day, the whole period's). A value below zero
 ## counts as zero, and a missing one as zero too. `legend` (on unless said) can leave the legend out,
 ## for a page that names the bands elsewhere: then what it would say of the point pointed at shows
-## in a box beside the point's line, with the point's `x`.
+## in a box beside the point's line, with the point's `x`. `rise` (off unless said) opens the chart
+## with nothing drawn and has the bands rise to the data: for one that comes onto a page already
+## there. A page's first render has no frames, so there it would stay empty until the browser runs.
 StackedAreaChart := [].{
 
 	## A band: what it is, its value at each of the points (left to right), and its colour, the
@@ -57,19 +63,21 @@ StackedAreaChart := [].{
 	## What a band says in the legend.
 	Said : { key : Str, value : Str, share : Str }
 
-	Props := { data! : () => StackedAreaChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, resting : [Last, Sum] ?? Last, legend : Bool ?? Bool.True }
+	Props := { data! : () => StackedAreaChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, resting : [Last, Sum] ?? Last, legend : Bool ?? Bool.True, rise : Bool ?? Bool.False }
 
 	view! : Props => Html
-	view! = |{ data!, label, format, format_x, smooth, resting, legend }| {
+	view! = |{ data!, label, format, format_x, smooth, resting, legend, rise }| {
 		goal! = create_memo!(|| StackedAreaChart.place(data!()))
-		(drawn!, set_drawn!) = create_signal!(untrack!(goal!))
+		(drawn!, set_drawn!) = create_signal!(untrack!(|| if (rise) { ..goal!(), layers: [] } else goal!()))
 		(pick!, set_pick!) = create_signal!(Pick.none)
 		x! = create_memo!(|| Scale.linear(drawn!().across, (left, right)))
 		y! = create_memo!(|| Scale.linear(drawn!().up, (bottom, top)))
 		edges! = create_memo!(|| StackedAreaChart.edges(drawn!(), smooth))
 		keys! = create_memo!(|| goal!().layers.map(|layer| layer.key))
-		layer_of! = |key| goal!().layers.find_first(|layer| layer.key == key) ?? { key, label: key, values: [], color: "" }
-		slot_of! = |key| ((goal!().layers.find_first_index(|layer| layer.key == key) ?? 0) % colors).to_str()
+		# The data's bands, and those on their way out.
+		shown! = create_memo!(|| Keys.merge(drawn!().layers.map(|layer| layer.key), keys!()))
+		layer_of! = |key| StackedAreaChart.layer_by(goal!(), drawn!(), key)
+		slot_of! = |key| (StackedAreaChart.slot(goal!(), drawn!(), key) % colors).to_str()
 		edges_of! = |key| edges!().find_first(|edge| edge.key == key) ?? { key, lower: no_line, upper: no_line }
 		# The strip of the plot nearer each point than the others, which the pointer finds it by:
 		# where the data puts the points, so bands gliding to new values don't move them.
@@ -86,14 +94,13 @@ StackedAreaChart := [].{
 		x_at! = |point| xs!().get(Scale.strip_at(strips!(), left + point.x * (right - left))) ?? 0.0
 		said! = create_memo!(|| StackedAreaChart.said(goal!(), hover!(), resting, format))
 		said_of! = |key| said!().find_first(|entry| entry.key == key) ?? { key, value: "", share: "" }
-		# The point pointed at, while one is.
+		# The point pointed at, while one is and the axis has it on the plot.
 		spot! = || {
 			match hover!() {
-				Ok(i) =>
-					match drawn!().xs.get(i) {
-						Ok(at) => Ok((i, x!().at(at)))
-						Err(_) => Err(None)
-					}
+				Ok(i) => {
+					px = x!().at(StackedAreaChart.drawn_x(drawn!(), goal!(), i))
+					if (px >= left - 0.5 and px <= right + 0.5) Ok(px) else Err(None)
+				}
 				Err(_) => Err(None)
 			}
 		}
@@ -103,22 +110,11 @@ StackedAreaChart := [].{
 				Err(_) => Bool.False
 			}
 		}
-		spot_x! = || {
-			match spot!() {
-				Ok((_, px)) => px
-				Err(_) => left
-			}
-		}
+		spot_x! = || spot!() ?? left
 		# Where a band's top is at the point pointed at.
 		spot_y! = |key| {
-			match spot!() {
-				Ok((i, _)) =>
-					match edges_of!(key).upper.points.get(i) {
-						Ok((_, py)) => py
-						Err(_) => bottom
-					}
-				Err(_) => bottom
-			}
+			px = spot_x!()
+			edges_of!(key).upper.points.find_first(|(at, _)| Dec.abs(at - px) < 0.01).map_ok(|(_, py)| py) ?? bottom
 		}
 		spot_text! = |write|
 			match hover!() {
@@ -152,23 +148,23 @@ StackedAreaChart := [].{
 				<svg viewBox="0 0 640 320" role="img" aria-label={label}>
 					<g class="ticks" class:spotting={spotted!()} aria-hidden="true">
 						{...StackedAreaChart.up_ticks(goal!()).map(|tick|
-							<g key={Format.num(tick, 9)} class:out={StackedAreaChart.outside(drawn!().up, tick)}>
+							<g key={Format.num(tick, 9)} class:out={StackedAreaChart.outside(drawn!().up, goal!().up, tick)} transition={Transition.fade}>
 								<line x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(tick))} y2={Format.coord(y!().at(tick))} />
 								<text class="up" x={Format.coord(left - 8.0)} y={Format.coord(y!().at(tick))} dy="0.32em">{format(tick)}</text>
 							</g>
 						)}
 						{...StackedAreaChart.ticks(goal!().across).map(|tick|
-							<g key={Format.num(tick, 9)} class:out={StackedAreaChart.outside(drawn!().across, tick)}>
+							<g key={Format.num(tick, 9)} class:out={StackedAreaChart.outside(drawn!().across, goal!().across, tick)} transition={Transition.fade}>
 								<text class="across" x={Format.coord(x!().at(tick))} y={Format.coord(bottom + 20.0)}>{format_x(tick)}</text>
 							</g>
 						)}
 					</g>
 					{# Each band, then each band's top edge over all of them, so no band's fill tints an edge. }
-					{...keys!().map(|key|
+					{...shown!().map(|key|
 						<path key={key} class="band" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.outline(edges_of!(key))} />
 					)}
-					{...keys!().map(|key|
-						<path key={key} class="edge" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.curve(edges_of!(key).upper)} />
+					{...shown!().map(|key|
+						<path key={key} class="edge" class:going={!keys!().contains(key)} transition:in={Transition.fade} data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.curve(edges_of!(key).upper)} />
 					)}
 					<g class="spot" class:shown={spotted!()} aria-hidden="true">
 						<line x1={Format.coord(spot_x!())} x2={Format.coord(spot_x!())} y1={Format.coord(top)} y2={Format.coord(bottom)} />
@@ -231,7 +227,8 @@ StackedAreaChart := [].{
 	## on the one under it. With `smooth` each band's own values are a monotone curve, and an edge is
 	## the sum of the curves up to it (their slopes added up, `Path.through`), so a band is as high as
 	## its own curve everywhere, never less than nothing. A monotone curve through each edge by itself
-	## can cross the one below it between two points.
+	## can cross the one below it between two points. Only what is on the plot: on the way to other
+	## points, some are past its sides.
 	edges : StackedAreaChart.Drawn, Bool -> List(StackedAreaChart.Edges)
 	edges = |drawn, smooth| {
 		across = Scale.linear(drawn.across, (left, right))
@@ -247,7 +244,8 @@ StackedAreaChart := [].{
 				(over, upper, done.append({ key: layer.key, lower, upper }))
 			},
 		)
-		stacked
+		on_plot = |line| Path.held(Path.within(line, (left, right)), (top, bottom))
+		stacked.map(|edge| { ..edge, lower: on_plot(edge.lower), upper: on_plot(edge.upper) })
 	}
 
 	## A line's path: straight segments, or curves where it has slopes.
@@ -296,27 +294,60 @@ StackedAreaChart := [].{
 		Scale.strips(goal.xs.map(|x| across.at(x)), (left, right))
 	}
 
+	## A band by its key: the data's, or, on its way out, as drawn.
+	layer_by : StackedAreaChart.Drawn, StackedAreaChart.Drawn, Str -> StackedAreaChart.Layer
+	layer_by = |goal, drawn, key| goal.layers.find_first(|one| one.key == key) ?? (drawn.layers.find_first(|one| one.key == key) ?? { key, label: key, values: [], color: "" })
+
+	## A band's place among them, which its colour goes by when it has none of its own.
+	slot : StackedAreaChart.Drawn, StackedAreaChart.Drawn, Str -> U64
+	slot = |goal, drawn, key| goal.layers.find_first_index(|one| one.key == key) ?? (drawn.layers.find_first_index(|one| one.key == key) ?? 0)
+
+	## Where the data's `i`th point is drawn, by its `x`: on its way to its own while there are as many,
+	## else there already.
+	drawn_x : StackedAreaChart.Drawn, StackedAreaChart.Drawn, U64 -> Dec
+	drawn_x = |drawn, goal, i| {
+		own = goal.xs.get(i) ?? 0.0
+		if (drawn.xs.len() == goal.xs.len()) drawn.xs.get(i) ?? own else own
+	}
+
 	## A frame's way from what is drawn toward the data: each value toward its own, and the axes'
-	## ends toward theirs. With more points or fewer, or other bands, the bands are the data's at once.
+	## ends toward theirs. A band only the data has starts from nothing, and one it no longer has ends
+	## at it. With more points or fewer, those of both are drawn until the axis is there (`Glide`): one
+	## that both lines reach glides, one past the other's ends is as high as its own line. With no
+	## point in common, all is the data's at once.
 	glide : StackedAreaChart.Drawn, StackedAreaChart.Drawn, F64 -> StackedAreaChart.Drawn
 	glide = |drawn, goal, ms| {
-		(a0, a1) = drawn.across
-		(ga0, ga1) = goal.across
-		(u0, u1) = drawn.up
-		(gu0, gu1) = goal.up
-		# Within a five-hundredth of an axis is there: under a pixel.
-		near_x = (ga1 - ga0) / 500.0
-		near_y = (gu1 - gu0) / 500.0
-		same = drawn.xs.len() == goal.xs.len() and drawn.layers.map(|layer| layer.key) == goal.layers.map(|layer| layer.key)
-		if same {
-			{
-				xs: List.map2(drawn.xs, goal.xs, |from, to| Ease.toward(from, to, ms, near_x)),
-				layers: List.map2(drawn.layers, goal.layers, |from, to| { ..to, values: List.map2(from.values, to.values, |was, now| Ease.toward(was, now, ms, near_y)) }),
-				across: (Ease.toward(a0, ga0, ms, near_x), Ease.toward(a1, ga1, ms, near_x)),
-				up: (Ease.toward(u0, gu0, ms, near_y), Ease.toward(u1, gu1, ms, near_y)),
-			}
-		} else {
+		if !Glide.reaches(drawn.xs, goal.xs) {
 			goal
+		} else {
+			(a0, a1) = drawn.across
+			(ga0, ga1) = goal.across
+			(u0, u1) = drawn.up
+			(gu0, gu1) = goal.up
+			# Within a five-hundredth of an axis is there: under a pixel.
+			near_x = (ga1 - ga0) / 500.0
+			near_y = (gu1 - gu0) / 500.0
+			count = goal.xs.len()
+			paired = drawn.xs.len() == count
+			xs = if (paired) List.map2(drawn.xs, goal.xs, |from, to| Ease.toward(from, to, ms, near_x)) else Glide.together(drawn.xs, goal.xs)
+			was_at = if (paired) Glide.each(count) else Glide.spots(drawn.xs, xs)
+			now_at = if (paired) Glide.each(count) else Glide.spots(goal.xs, xs)
+			ways = Keys.merge(drawn.layers.map(|one| one.key), goal.layers.map(|one| one.key)).map(
+				|key| {
+					was = drawn.layers.find_first(|one| one.key == key).map_ok(|one| one.values)
+					now = goal.layers.find_first(|one| one.key == key).map_ok(|one| one.values)
+					ends = List.map2(was_at, now_at, |from, to| way(end_of(was, from), end_of(now, to)))
+					values = ends.map(|(from, to)| Ease.toward(from, to, ms, near_y))
+					{ layer: { ..StackedAreaChart.layer_by(goal, drawn, key), values }, there: List.map2(values, ends, |value, (_, to)| value == to).all(|same| same) }
+				},
+			)
+			across = (Ease.toward(a0, ga0, ms, near_x), Ease.toward(a1, ga1, ms, near_x))
+			up = (Ease.toward(u0, gu0, ms, near_y), Ease.toward(u1, gu1, ms, near_y))
+			if across == goal.across and up == goal.up and ways.all(|one| one.there) and (!paired or xs == goal.xs) {
+				goal
+			} else {
+				{ xs, layers: ways.map(|one| one.layer), across, up }
+			}
 		}
 	}
 
@@ -340,9 +371,10 @@ StackedAreaChart := [].{
 		Ticks.for_values(from, to, tick_count, goal.layers.join_map(|layer| layer.values))
 	}
 
-	## Whether a tick is off its axis as drawn: one the axis is gliding toward, faded until it is on.
-	outside : (Dec, Dec), Dec -> Bool
-	outside = |(from, to), tick| tick < Dec.min(from, to) or tick > Dec.max(from, to)
+	## Whether a tick is off its axis as drawn, or too near the others (`Glide.crowded`): one the axis is
+	## gliding toward, faded until it is on.
+	outside : (Dec, Dec), (Dec, Dec), Dec -> Bool
+	outside = |(from, to), goal, tick| tick < Dec.min(from, to) or tick > Dec.max(from, to) or Glide.crowded((from, to), goal)
 
 	<story name="With its legend">
 		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} />
@@ -351,6 +383,19 @@ StackedAreaChart := [].{
 	# Point at the chart: the day's values show in a box by the line.
 	<story name="Without a legend">
 		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} legend={Bool.False} />
+	</story>
+
+	# Another period, and other bands: the chart glides from one to the other.
+	<story name="A week and a fortnight">
+		{{
+			(long!, set_long!) = create_signal!(Bool.False)
+			(all!, set_all!) = create_signal!(Bool.True)
+			<div>
+				<button type="button" on:click={|| set_long!(!long!())}>{if (long!()) "A week" else "A fortnight"}</button>
+				<button type="button" on:click={|| set_all!(!all!())}>{if (all!()) "Social alone" else "All of them"}</button>
+				<StackedAreaChart data!={|| story_days(if (long!()) 14 else 7, all!())} label="Visits each day by source" resting={Sum} smooth={Bool.True} rise={Bool.True} />
+			</div>
+		}}
 	</story>
 
 	<style>
@@ -477,6 +522,12 @@ StackedAreaChart := [].{
 			filter: var(--chart-glow, none);
 			stroke-linejoin: round;
 			stroke-linecap: round;
+			transition: opacity 0.2s;
+		}
+
+		/* A band closing up is as thin as its edge at the end, which would lie over the one that stays. */
+		.edge.going {
+			opacity: 0;
 		}
 
 		.spot {
@@ -598,6 +649,33 @@ story_data = {
 	],
 }
 
+## Visits on the last `count` days up to today (0), from every source or one.
+story_days : I64, Bool -> StackedAreaChart.Data
+story_days = |count, all| {
+	days = List.from_iter(I64.until(1 - count, 1))
+	visits = |base, step| days.map(|day| (base + (day * step).mod_by(17)).to_dec())
+	bands = [{ label: "Search", values: visits(40, 5) }, { label: "Social", values: visits(20, 7) }, { label: "Email", values: visits(6, 3) }]
+	{ xs: days.map(|day| day.to_dec()), bands: if (all) bands else bands.keep_if(|band| band.label == "Social") }
+}
+
+## A band's value at a spot: nothing where there is no such band, and `Err` past its line's ends.
+end_of : Try(List(Dec), [NotFound]), Glide.Spot -> Try(Dec, [Outside])
+end_of = |values, spot|
+	match values {
+		Ok(all) => Glide.value(all, spot)
+		Err(_) => Ok(0.0)
+	}
+
+## From where to where a value glides: past one line's ends, it is the other's all along.
+way : Try(Dec, [Outside]), Try(Dec, [Outside]) -> (Dec, Dec)
+way = |was, now|
+	match (was, now) {
+		(Ok(from), Ok(to)) => (from, to)
+		(Ok(only), Err(_)) => (only, only)
+		(Err(_), Ok(only)) => (only, only)
+		(Err(_), Err(_)) => (0.0, 0.0)
+	}
+
 ## A line with nothing in it.
 no_line : StackedAreaChart.Line
 no_line = { points: [], slopes: [] }
@@ -670,14 +748,37 @@ expect {
 	StackedAreaChart.said(drawn, Err(None), Last, |value| Format.num(value, 0)) == [{ key: "Wind", value: "848", share: "" }]
 }
 
-# Gliding keeps the bands while they are the same ones; other bands are the data's at once.
+# Gliding: a fifth of the way in a frame. A band the data no longer has closes up over the others'
+# way, one it has now rises from nothing, and a long frame is all of it.
 expect {
 	from = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Wind", values: [0.0, 100.0] }] })
 	to = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Wind", values: [0.0, 50.0] }] })
 	other = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Solar", values: [0.0, 50.0] }] })
-	halfway = StackedAreaChart.glide(from, to, 16.0)
-	moved = (halfway.layers.first() ?? { key: "", label: "", values: [], color: "" }).values
-	moved.get(1) == Ok(90.0) and StackedAreaChart.glide(from, other, 16.0) == other
+	moved = |goal| StackedAreaChart.glide(from, goal, 16.0).layers.map(|one| (one.key, one.values))
+	moved(to) == [("Wind", [0.0, 90.0])]
+		and moved(other) == [("Wind", [0.0, 80.0]), ("Solar", [0.0, 10.0])]
+		and StackedAreaChart.glide(from, other, 80.0) == other
+}
+
+# A week becoming a month: the month's other days are there at once, as high as they are, past the
+# axis's end as it opens; the days of both glide. Back again, they stay until the axis is closed.
+expect {
+	week = StackedAreaChart.place({ xs: [2.0, 3.0], bands: [{ label: "Wind", values: [10.0, 20.0] }] })
+	month = StackedAreaChart.place({ xs: [0.0, 1.0, 2.0, 3.0], bands: [{ label: "Wind", values: [7.0, 8.0, 10.0, 15.0] }] })
+	opening = StackedAreaChart.glide(week, month, 16.0)
+	closing = StackedAreaChart.glide(month, week, 16.0)
+	values = |drawn| drawn.layers.map(|one| one.values)
+	opening.across == (1.6, 3.0) and values(opening) == [[7.0, 8.0, 10.0, 19.0]]
+		and closing.across == (0.4, 3.0) and closing.xs == month.xs and values(closing) == [[7.0, 8.0, 10.0, 16.0]]
+		and StackedAreaChart.glide(month, week, 80.0) == week
+		and StackedAreaChart.edges(opening, Bool.False).all(|edge| edge.upper.points.all(|(x, _)| x >= left - 0.01 and x <= right + 0.01))
+}
+
+# Points with none in common, and not as many: the data's at once.
+expect {
+	from = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Wind", values: [0.0, 100.0] }] })
+	far = StackedAreaChart.place({ xs: [7.0, 8.0, 9.0], bands: [{ label: "Wind", values: [1.0, 2.0, 3.0] }] })
+	StackedAreaChart.glide(from, far, 16.0) == far
 }
 
 # Without a legend, the tooltip stands at the point, as a share of the chart's width, and goes on

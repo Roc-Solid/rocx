@@ -1,7 +1,9 @@
 import pf.Html
 import pf.Solid exposing [create_effect!, create_memo!, create_signal!, on_frame!, untrack!]
+import pf.Transition
 import charts.Ease
 import charts.Format
+import charts.Glide
 import charts.Path
 import charts.Pick
 import charts.Scale
@@ -12,8 +14,9 @@ import charts.Ticks
 ## the side runs around the values, widened to round numbers; the one along the bottom runs from
 ## the least `x` to the greatest, its ticks on round numbers. `LineChart.evenly(values)` puts values one
 ## apart. With `smooth`, the line curves through the points, and never past one (a monotone curve).
-## When the data changes, the line glides to it, and the axes' ends with it, a frame at a time; once
-## they are there, nothing runs. Pointing along the chart shows the point nearest the pointer: its
+## When the data changes, the line glides to it, and the axes' ends with it, a frame at a time: with
+## more points or fewer, some of them the same (a month after a week), the axis along the bottom opens
+## or closes around those. Once they are there, nothing runs. Pointing along the chart shows the point nearest the pointer: its
 ## value over the plot, and its `x` on the axis along the bottom.
 ##
 ## `label` names the chart for screen readers, `format` writes a value and `format_x` an `x` (each
@@ -35,10 +38,12 @@ LineChart := [].{
 		(pick!, set_pick!) = create_signal!(Pick.none)
 		x! = create_memo!(|| Scale.linear(drawn!().across, (left, right)))
 		y! = create_memo!(|| Scale.linear(drawn!().up, (bottom, top)))
-		places! = create_memo!(
+		# The line, as much of it as is on the plot: on the way to other points, some are past its sides.
+		line! = create_memo!(
 			|| {
 				(across, up) = (x!(), y!())
-				drawn!().points.map(|point| (across.at(point.x), up.at(point.y)))
+				places = drawn!().points.map(|point| (across.at(point.x), up.at(point.y)))
+				Path.held(Path.within({ points: places, slopes: if (smooth) Path.slopes(places) else [] }, (left, right)), (top, bottom))
 			},
 		)
 		# The stretch of the plot nearer each point than the others, which the pointer finds it by:
@@ -54,15 +59,19 @@ LineChart := [].{
 			},
 		)
 		x_at! = |point| xs!().get(Scale.strip_at(strips!(), left + point.x * (right - left))) ?? 0.0
-		# The point pointed at: where it is drawn, and the data's point.
+		# The point pointed at, while the axis has it on the plot: where it is drawn, and the data's point.
 		spot! = || {
-			index = match hover!() {
-				Ok(i) => i
-				Err(_) => data!().len()
-			}
-			match (places!().get(index), data!().get(index)) {
-				(Ok(at), Ok(point)) => Ok((at, point))
-				_ => Err(None)
+			index =
+				match hover!() {
+					Ok(i) => i
+					Err(_) => data!().len()
+				}
+			match data!().get(index) {
+				Ok(point) => {
+					px = x!().at(LineChart.drawn_x(drawn!(), goal!(), index))
+					line!().points.find_first(|(at, _)| Dec.abs(at - px) < 0.01).map_ok(|at| (at, point)).map_err(|_| None)
+				}
+				Err(_) => Err(None)
 			}
 		}
 		spotted! = || {
@@ -100,19 +109,19 @@ LineChart := [].{
 			<svg viewBox="0 0 640 320" role="img" aria-label={label}>
 				<g class="ticks" class:spotting={spotted!()} aria-hidden="true">
 					{...LineChart.up_ticks(goal!()).map(|tick|
-						<g key={Format.num(tick, 9)} class:out={LineChart.outside(drawn!().up, tick)}>
+						<g key={Format.num(tick, 9)} class:out={LineChart.outside(drawn!().up, goal!().up, tick)} transition={Transition.fade}>
 							<line x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(y!().at(tick))} y2={Format.coord(y!().at(tick))} />
 							<text class="up" x={Format.coord(left - 8.0)} y={Format.coord(y!().at(tick))} dy="0.32em">{format(tick)}</text>
 						</g>
 					)}
 					{...LineChart.ticks(goal!().across).map(|tick|
-						<g key={Format.num(tick, 9)} class:out={LineChart.outside(drawn!().across, tick)}>
+						<g key={Format.num(tick, 9)} class:out={LineChart.outside(drawn!().across, goal!().across, tick)} transition={Transition.fade}>
 							<text class="across" x={Format.coord(x!().at(tick))} y={Format.coord(bottom + 20.0)}>{format_x(tick)}</text>
 						</g>
 					)}
 				</g>
-				<path class="area" d={if (smooth) Path.smooth_area(places!(), bottom) else Path.area(places!(), bottom)} />
-				<path class="line" d={if (smooth) Path.smooth(places!()) else Path.line(places!())} />
+				<path class="area" d={Path.under(line!().points, line!().slopes, bottom)} />
+				<path class="line" d={Path.through(line!().points, line!().slopes)} />
 				<g class="spot" class:shown={spotted!()} aria-hidden="true">
 					<line x1={Format.coord(spot_x!())} x2={Format.coord(spot_x!())} y1={Format.coord(top)} y2={Format.coord(bottom)} />
 					<circle cx={Format.coord(spot_x!())} cy={Format.coord(spot_y!())} r="4.5" />
@@ -165,8 +174,18 @@ LineChart := [].{
 		Scale.strips(goal.points.map(|point| across.at(point.x)), (left, right))
 	}
 
+	## Where the data's `i`th point is drawn, by its `x`: on its way to its own while there are as many,
+	## else there already.
+	drawn_x : LineChart.Drawn, LineChart.Drawn, U64 -> Dec
+	drawn_x = |drawn, goal, i| {
+		own = goal.points.get(i).map_ok(|point| point.x) ?? 0.0
+		if (drawn.points.len() == goal.points.len()) drawn.points.get(i).map_ok(|point| point.x) ?? own else own
+	}
+
 	## A frame's way from what is drawn toward the data: each point toward its own, and the axes'
-	## ends toward theirs. When there are more points or fewer, the line is the data's at once.
+	## ends toward theirs. With more points or fewer, those of both are drawn until the axis is there
+	## (`Glide`): one that both lines reach glides, one past the other's ends is as high as its own line.
+	## With no point in common, the line is the data's at once.
 	glide : LineChart.Drawn, LineChart.Drawn, F64 -> LineChart.Drawn
 	glide = |drawn, goal, ms| {
 		(a0, a1) = drawn.across
@@ -176,16 +195,28 @@ LineChart := [].{
 		# Within a five-hundredth of an axis is there: under a pixel.
 		near_x = (ga1 - ga0) / 500.0
 		near_y = (gu1 - gu0) / 500.0
-		points =
-			if drawn.points.len() == goal.points.len() {
-				List.map2(drawn.points, goal.points, |from, to| { x: Ease.toward(from.x, to.x, ms, near_x), y: Ease.toward(from.y, to.y, ms, near_y) })
+		across = (Ease.toward(a0, ga0, ms, near_x), Ease.toward(a1, ga1, ms, near_x))
+		up = (Ease.toward(u0, gu0, ms, near_y), Ease.toward(u1, gu1, ms, near_y))
+		was = drawn.points.map(|point| point.x)
+		now = goal.points.map(|point| point.x)
+		if was.len() == now.len() {
+			{ points: List.map2(drawn.points, goal.points, |from, to| { x: Ease.toward(from.x, to.x, ms, near_x), y: Ease.toward(from.y, to.y, ms, near_y) }), across, up }
+		} else if !Glide.reaches(was, now) {
+			{ points: goal.points, across, up }
+		} else {
+			xs = Glide.together(was, now)
+			heights = |points, spots| spots.map(|spot| Glide.value(points.map(|point| point.y), spot))
+			ends = List.map2(
+				heights(drawn.points, Glide.spots(was, xs)),
+				heights(goal.points, Glide.spots(now, xs)),
+				|from, to| (from ?? (to ?? 0.0), to ?? (from ?? 0.0)),
+			)
+			ys = ends.map(|(from, to)| Ease.toward(from, to, ms, near_y))
+			if across == goal.across and up == goal.up and List.map2(ys, ends, |y, (_, to)| y == to).all(|there| there) {
+				goal
 			} else {
-				goal.points
+				{ points: List.map2(xs, ys, |x, y| { x, y }), across, up }
 			}
-		{
-			points,
-			across: (Ease.toward(a0, ga0, ms, near_x), Ease.toward(a1, ga1, ms, near_x)),
-			up: (Ease.toward(u0, gu0, ms, near_y), Ease.toward(u1, gu1, ms, near_y)),
 		}
 	}
 
@@ -200,9 +231,10 @@ LineChart := [].{
 		Ticks.for_values(from, to, tick_count, goal.points.map(|point| point.y))
 	}
 
-	## Whether a tick is off its axis as drawn: one the axis is gliding toward, faded until it is on.
-	outside : (Dec, Dec), Dec -> Bool
-	outside = |(from, to), tick| tick < Dec.min(from, to) or tick > Dec.max(from, to)
+	## Whether a tick is off its axis as drawn, or too near the others (`Glide.crowded`): one the axis is
+	## gliding toward, faded until it is on.
+	outside : (Dec, Dec), (Dec, Dec), Dec -> Bool
+	outside = |(from, to), goal, tick| tick < Dec.min(from, to) or tick > Dec.max(from, to) or Glide.crowded((from, to), goal)
 
 	<style>
 		.line-chart {
@@ -328,3 +360,12 @@ tick_count = 5
 ## A length across, in the SVG's units, as a share of the plot's width: `"50%"` for 286.
 share : Dec -> Str
 share = |x| "${Format.num(x * 100.0 / (right - left), 3)}%"
+
+# A week becoming a month: the other days are there at once, past the axis's end as it opens, and the
+# days of both glide a fifth of the way. In a long frame all is there.
+expect {
+	week = LineChart.place([{ x: 2.0, y: 10.0 }, { x: 3.0, y: 20.0 }])
+	month = LineChart.place([{ x: 0.0, y: 12.0 }, { x: 1.0, y: 18.0 }, { x: 2.0, y: 10.0 }, { x: 3.0, y: 15.0 }])
+	opening = LineChart.glide(week, month, 16.0)
+	opening.across == (1.6, 3.0) and opening.points.map(|point| point.y) == [12.0, 18.0, 10.0, 19.0] and LineChart.glide(week, month, 80.0) == month and LineChart.glide(month, week, 80.0) == week
+}

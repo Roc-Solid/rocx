@@ -573,6 +573,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-257 packages/oauth: an app as its own OAuth authorization server
 - D-261 packages/auth keeps users' passwords
 - D-287 A stacked bar chart for counts of a day: its series' colours, no legend, labels that fit
+- D-290 A chart over time opens and closes around the days it keeps, and its bands come and go
 
 ### rocx, the build, the tests and these docs
 

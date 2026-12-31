@@ -753,6 +753,9 @@ Found by running every example and sample on 2026-12-28 (each seen happen; none 
 
 ## Parked
 
+- **packages/charts** (D-290): `<MultiLineChart>` and `<Sparkline>` jump when their number of points
+  changes, where the other two charts over time open or close around the points both have (`Glide`).
+  And every chart glides whatever `prefers-reduced-motion` says: Roc can't ask it (`transition:` does).
 - **packages/charts:** a line chart's ticks along the bottom fall on round numbers of its `x` (days
   since 1970 in steps of 1, 2, 5, 10 or 20; hours in fives), not each Monday or the first of a
   month. Ticks that know days, hours and months wait for an app that needs them.
