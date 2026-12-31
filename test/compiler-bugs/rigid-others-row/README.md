@@ -1,8 +1,8 @@
 # A `?` on a row that ends in the annotation's `..others`
 
-Status: **fixed in the pin** (5884cd2923, D-289; the fork's 365e7c194c). Upstream (its issue
+Status: **fixed in the pin** (0b0b3a5d2c, D-291; the fork's 12c3c309f7). Upstream (its issue
 roc-lang/roc#14009, PR #14873, 2026-12-25) takes a `?` straight in the annotated function; in a
-lambda without an annotation (`Transaction.roc`) nightly-2026-12-28-23ebd0a still refuses it.
+lambda without an annotation (`Transaction.roc`) nightly-2026-12-30-86c7792 still refuses it.
 
 ## In one sentence
 

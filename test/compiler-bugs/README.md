@@ -17,12 +17,12 @@ what measures it.
 
 ## Where each one stands
 
-The compilers: bba6a66593 (on upstream's main of 2026-12-28), the pin from D-288 to D-289;
-upstream's nightly-2026-12-28-23ebd0a; and the pin, 5884cd2923 (D-289), the fork's fixes on
-upstream's main of 2026-12-29 (75359dc8c4), each a commit with a failing test and one with the fix.
-Run on 2026-12-30. What older compilers did is in this file's history.
+The compilers: 5884cd2923 (on upstream's main of 2026-12-29), the pin from D-289 to D-291;
+upstream's nightly-2026-12-30-86c7792; and the pin, 0b0b3a5d2c (D-291), the fork's fixes on
+upstream's main of 2026-12-30 (c54e76d9e5), each a commit with a failing test and one with the fix.
+Run on 2026-12-31. What older compilers did is in this file's history.
 
-| Bug | In short | the last pin | nightly-2026-12-28 | the pin |
+| Bug | In short | the last pin | nightly-2026-12-30 | the pin |
 |---|---|---|---|---|
 | [rigid-others-row](rigid-others-row/) | `?` on a `[…, ..others]` error refused in a function whose result ends in the same `..others`; upstream takes it now, but in a lambda without an annotation | ✓ | ✗ | ✓ |
 | [mistake-in-field-default](mistake-in-field-default/) | a mistake in a `??` field's default, or an undeclared type in its field or in one beside it, crashes `boxy_lowering` instead of being reported (upstream's #14294) | reported | crash | reported |
@@ -81,10 +81,10 @@ still has: one, `rigid-row-rematch`.
   `recursive-constant-generic-member`), which use one at two types, are refused with a type
   mismatch at the second. One place in rocx leaned on it (`Push.deliver`, D-262).
 
-What upstream has been told (roc-lang/roc, looked up on 2026-12-29): `recursive-group-numeral` is its
-issue 14340, `mistake-in-field-default` its 14294 and `evidence-across-workers` its 14541 (all three
-other reporters'), `inline-expect-location` its 11840 and `warm-cache-stale-slice` its 14887 (before
-it 13712, closed as no longer reproducing), all open. `rigid-others-row` is its 14009, closed with
+What upstream has been told (roc-lang/roc, looked up on 2026-12-31): `mistake-in-field-default` is its
+issue 14294 and `evidence-across-workers` its 14541 (both other reporters'), `inline-expect-location`
+its 11840 and `warm-cache-stale-slice` its 14887 (before it 13712, closed as no longer reproducing),
+all open. `recursive-group-numeral`, its 14340 (another reporter's), is closed as fixed. `rigid-others-row` is its 14009, closed with
 the part its PR #14873 left still there. `descriptor-slot-reused` (14071),
 `weak-value-constant-instance` (13688) and `captured-type-error` (13706) are closed as fixed. `rigid-row-rematch` alone fails there with no issue: its `ISSUE.md` is
 ready to open. The other bugs' `ISSUE.md`s are of bugs upstream has fixed since.
@@ -100,7 +100,7 @@ start). Their repros and READMEs are in git at 32ebb26.
 ## Running them
 
     just compiler-bugs                                # every repro, with the fork and upstream's newest nightly
-    just compiler-bugs nightly-2026-12-28-23ebd0a     # with that nightly (the Justfile's roc_nightly: not downloaded again)
+    just compiler-bugs nightly-2026-12-30-86c7792     # with that nightly (the Justfile's roc_nightly: not downloaded again)
     ROC=…/roc test/compiler-bugs/<bug>/repro.sh
 
 The server repros (`*-opt-speed`) build apps on `server/platform`, so its host must be built (`just

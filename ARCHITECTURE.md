@@ -618,7 +618,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-265 `rocx build --android` and `--ios`, and `rocx run`: the phones are rocx's, not shell scripts (changed by D-267 and D-277)
 - D-274 The pin moves to the fork on upstream's main of 2026-12-26 (changed by D-288)
 - D-288 The pin moves to the fork on upstream's main of 2026-12-28 (changed by D-289)
-- D-289 The pin moves to the fork on upstream's main of 2026-12-29
+- D-289 The pin moves to the fork on upstream's main of 2026-12-29 (changed by D-291)
+- D-291 The pin moves to the fork on upstream's main of 2026-12-30
 
 ### Phones
 

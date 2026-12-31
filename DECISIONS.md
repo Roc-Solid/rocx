@@ -19632,7 +19632,7 @@ nightly, as the table in test/compiler-bugs/README.md has them. The Linux compil
 
 ## D-289 The pin moves to the fork on upstream's main of 2026-12-29
 
-**Status.** Current (2026-12-30).
+**Status.** Changed by D-291 (2026-12-31: the pin is on upstream's main of 2026-12-30).
 
 **Context.** The fork is rebased onto upstream's main as it moves, and rocx's pin follows each time, so that a change of
 upstream's that breaks rocx is found while it is fresh. Upstream added 109 commits in the day after D-288's base.
@@ -19693,3 +19693,26 @@ each day keeps its place.
 Chromium, and by the clock in Chromium and Gecko, at 1280 and 390 px, with ninety days of three bands: no frame of the
 glide's took over 36 ms. `just check` and `just test-site`. In the Android app on an emulator, which draws the glide as
 fast as it scrolls the same page (about 55 ms a frame there, 69 for the scroll); not on a phone.
+
+## D-291 The pin moves to the fork on upstream's main of 2026-12-30
+
+**Status.** Current (2026-12-31).
+
+**Context.** The pin follows the fork each time the fork is rebased (D-289). Upstream added 169 commits since D-289's
+base.
+
+**Decision.** The pin is 0b0b3a5d2c, 18 commits on c54e76d9e5 (`fork-main-2026-12-31` in the fork): the same eight fixes
+and the compiler built as wasm. The one for evidence across workers was fitted to upstream's code around it; none does
+anything else than before. `roc_nightly` is nightly-2026-12-30-86c7792, 28 commits before the base.
+
+**What changed for rocx, and for an app.** No Roc or Rust here is different for it, and the glue is the same. `rocx check` now
+reports three mistakes that upstream let through, to crash or go wrong later: a derived `to_hash` given something that
+isn't a `Hasher`; a derived `is_eq` or `to_hash` on a type holding what can't be compared or hashed; and a record update
+that puts back a field a rest pattern took out (`|{ items, ..rest }| { ..rest, items: … }`).
+
+**Reversible.** Yes: the pin goes back to 5884cd2923.
+
+**Tested.** On the pin: `just examples-release` (27 apps, 321 tests), `just check`, `glue-check`, `test-rocx`, `test-web`,
+`test-server` (with Postgres), `test-engine`, `site`, `test-site`, `conformance --check`, `lint-rust`. `just compiler-bugs
+nightly-2026-12-30-86c7792` says what it did for D-289: the pin has only `rigid-row-rematch` left, and three of the fork's
+fixes still show on that nightly. The Linux compilers ran a program in containers.
