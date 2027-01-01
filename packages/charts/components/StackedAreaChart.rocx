@@ -8,6 +8,7 @@ import charts.Keys
 import charts.Path
 import charts.Pick
 import charts.Scale
+import charts.Stretch
 import charts.Ticks
 
 ## A value over time split into parts (visits by source, sales by region): a band for each of
@@ -17,7 +18,10 @@ import charts.Ticks
 ## widened to round numbers. A legend over the chart says each band's label, its value and, with
 ## more than one band, its share of the whole (whole percents that add up to 100, as a donut's): at
 ## the point nearest the pointer, whose whole shows over the plot and whose `x` on the axis along the
-## bottom, and while none is, as `resting` says. When the data changes, the bands glide to it a
+## bottom, and while none is, as `resting` says. Dragging from one point to another takes them all
+## together, shaded: amounts (`resting={Sum}`) are added up, each band's and the whole, and the whole
+## is compared with that of as many points before them, `12.4k (+35%, 9.2k before)`; of a running
+## total (`Last`) it says what changed, `91 → 109 (+20%)`. When the data changes, the bands glide to it a
 ## frame at a time, as `<LineChart>`'s line does: a band that comes rises between the others, one that
 ## goes closes up, and with more points or fewer, some of them the same (a month after a week), the
 ## axis along the bottom opens or closes around those. Once they are there, nothing runs.
@@ -31,7 +35,10 @@ import charts.Ticks
 ## all their points' added up (`Sum`: of a count each day, the whole period's). A value below zero
 ## counts as zero, and a missing one as zero too. `legend` (on unless said) can leave the legend out,
 ## for a page that names the bands elsewhere: then what it would say of the point pointed at shows
-## in a box beside the point's line, with the point's `x`. `rise` (off unless said) opens the chart
+## in a box beside the point's line, with the point's `x`. `earlier!` is the whole at each of the
+## points before the chart's first, oldest first, for a drag near its start to be compared too: as many
+## as the chart has are enough for any (without them, one with too few before it says its sum alone), and
+## `before` is the word after what they came to. `rise` (off unless said) opens the chart
 ## with nothing drawn and has the bands rise to the data: for one that comes onto a page already
 ## there. A page's first render has no frames, so there it would stay empty until the browser runs.
 StackedAreaChart := [].{
@@ -60,13 +67,16 @@ StackedAreaChart := [].{
 	## values on it.
 	Edges : { key : Str, lower : StackedAreaChart.Line, upper : StackedAreaChart.Line }
 
+	## What is looked at: a point, a stretch of them, or nothing.
+	Looked : [One(U64), Some(Stretch.Ends), Nothing]
+
 	## What a band says in the legend.
 	Said : { key : Str, value : Str, share : Str }
 
-	Props := { data! : () => StackedAreaChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, resting : [Last, Sum] ?? Last, legend : Bool ?? Bool.True, rise : Bool ?? Bool.False }
+	Props := { data! : () => StackedAreaChart.Data, label : Str, format : (Dec -> Str) ?? Format.short, format_x : (Dec -> Str) ?? Format.short, smooth : Bool ?? Bool.False, resting : [Last, Sum] ?? Last, legend : Bool ?? Bool.True, rise : Bool ?? Bool.False, earlier! : (() => List(Dec)) ?? none_earlier!, before : Str ?? "before" }
 
 	view! : Props => Html
-	view! = |{ data!, label, format, format_x, smooth, resting, legend, rise }| {
+	view! = |{ data!, label, format, format_x, smooth, resting, legend, rise, earlier!, before }| {
 		goal! = create_memo!(|| StackedAreaChart.place(data!()))
 		(drawn!, set_drawn!) = create_signal!(untrack!(|| if (rise) { ..goal!(), layers: [] } else goal!()))
 		(pick!, set_pick!) = create_signal!(Pick.none)
@@ -92,18 +102,40 @@ StackedAreaChart := [].{
 			},
 		)
 		x_at! = |point| xs!().get(Scale.strip_at(strips!(), left + point.x * (right - left))) ?? 0.0
-		said! = create_memo!(|| StackedAreaChart.said(goal!(), hover!(), resting, format))
+		# The stretch dragged over, by its ends' places.
+		span! = create_memo!(|| Stretch.between(Pick.span(pick!()), xs!()))
+		said! = create_memo!(|| StackedAreaChart.said(goal!(), StackedAreaChart.looked(hover!(), span!(), resting), resting, format))
 		said_of! = |key| said!().find_first(|entry| entry.key == key) ?? { key, value: "", share: "" }
-		# The point pointed at, while one is and the axis has it on the plot.
+		# Where a point is drawn, while the axis has it on the plot.
+		drawn_at! = |i| {
+			px = x!().at(StackedAreaChart.drawn_x(drawn!(), goal!(), i))
+			if (px >= left - 0.5 and px <= right + 0.5) Ok(px) else Err(None)
+		}
+		# The point pointed at, while one is.
 		spot! = || {
 			match hover!() {
-				Ok(i) => {
-					px = x!().at(StackedAreaChart.drawn_x(drawn!(), goal!(), i))
-					if (px >= left - 0.5 and px <= right + 0.5) Ok(px) else Err(None)
-				}
+				Ok(i) => drawn_at!(i)
 				Err(_) => Err(None)
 			}
 		}
+		# The stretch's ends as drawn.
+		ends! = || {
+			match span!() {
+				Ok((a, b)) =>
+					match (drawn_at!(a), drawn_at!(b)) {
+						(Ok(from), Ok(to)) => Ok((from, to))
+						_ => Err(None)
+					}
+				Err(_) => Err(None)
+			}
+		}
+		spanned! = || {
+			match ends!() {
+				Ok(_) => Bool.True
+				Err(_) => Bool.False
+			}
+		}
+		span_x! = || ends!() ?? (left, left)
 		spotted! = || {
 			match spot!() {
 				Ok(_) => Bool.True
@@ -111,20 +143,36 @@ StackedAreaChart := [].{
 			}
 		}
 		spot_x! = || spot!() ?? left
-		# Where a band's top is at the point pointed at.
-		spot_y! = |key| {
-			px = spot_x!()
-			edges_of!(key).upper.points.find_first(|(at, _)| Dec.abs(at - px) < 0.01).map_ok(|(_, py)| py) ?? bottom
+		# Where the drag began: the stretch's end that isn't the point pointed at.
+		began_x! = || {
+			(from, to) = span_x!()
+			if (Dec.abs(from - spot_x!()) < 0.01) to else from
 		}
-		spot_text! = |write|
-			match hover!() {
-				Ok(i) =>
-					match goal!().xs.get(i) {
-						Ok(at) => write(i, at)
-						Err(_) => ""
-					}
-				Err(_) => ""
+		# Where a band's top is at a point.
+		top_at! = |key, px| edges_of!(key).upper.points.find_first(|(at, _)| Dec.abs(at - px) < 0.01).map_ok(|(_, py)| py) ?? bottom
+		x_text! = |i| xs!().get(i).map_ok(format_x) ?? ""
+		# What stands over the plot and under it: the point's whole and its `x`, or the stretch's.
+		over_text! = || {
+			match (span!(), hover!()) {
+				(Ok(ends), _) => StackedAreaChart.summed(goal!(), ends, resting, earlier!(), format, before)
+				(_, Ok(i)) => format(StackedAreaChart.whole(goal!(), i))
+				_ => ""
 			}
+		}
+		under_text! = || {
+			match (span!(), hover!()) {
+				(Ok((a, b)), _) => "${x_text!(a)} – ${x_text!(b)}"
+				(_, Ok(i)) => x_text!(i)
+				_ => ""
+			}
+		}
+		# Over the point, or the middle of the stretch, as far in as the words need.
+		text_x! = |words| {
+			(from, to) = span_x!()
+			if (spanned!()) Stretch.held_in((from + to) / 2.0, words) else spot_x!()
+		}
+		# The box without a legend: by the point, or beside the stretch.
+		tip! = || if (spanned!()) Stretch.beside(span_x!(), spot_x!()) else { x: spot_x!(), flip: StackedAreaChart.flips(spot_x!()) }
 		# Frames only while something moves: once the bands and the axes are where the data says, none.
 		moving! = create_memo!(|| drawn!() != goal!())
 		create_effect!(
@@ -159,6 +207,7 @@ StackedAreaChart := [].{
 							</g>
 						)}
 					</g>
+					<rect class="span" class:shown={spanned!()} x={Format.coord(span_x!().0)} y={Format.coord(top)} width={Format.coord(span_x!().1 - span_x!().0)} height={Format.coord(bottom - top)} aria-hidden="true" />
 					{# Each band, then each band's top edge over all of them, so no band's fill tints an edge. }
 					{...shown!().map(|key|
 						<path key={key} class="band" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.outline(edges_of!(key))} />
@@ -166,13 +215,19 @@ StackedAreaChart := [].{
 					{...shown!().map(|key|
 						<path key={key} class="edge" class:going={!keys!().contains(key)} transition:in={Transition.fade} data-slot={slot_of!(key)} style:--band={layer_of!(key).color} d={StackedAreaChart.curve(edges_of!(key).upper)} />
 					)}
+					<g class="spot" class:shown={spanned!()} aria-hidden="true">
+						<line x1={Format.coord(began_x!())} x2={Format.coord(began_x!())} y1={Format.coord(top)} y2={Format.coord(bottom)} />
+						{...keys!().map(|key|
+							<circle key={key} class="dot" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} cx={Format.coord(began_x!())} cy={Format.coord(top_at!(key, began_x!()))} r="4" />
+						)}
+					</g>
 					<g class="spot" class:shown={spotted!()} aria-hidden="true">
 						<line x1={Format.coord(spot_x!())} x2={Format.coord(spot_x!())} y1={Format.coord(top)} y2={Format.coord(bottom)} />
 						{...keys!().map(|key|
-							<circle key={key} class="dot" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} cx={Format.coord(spot_x!())} cy={Format.coord(spot_y!(key))} r="4" />
+							<circle key={key} class="dot" data-slot={slot_of!(key)} style:--band={layer_of!(key).color} cx={Format.coord(spot_x!())} cy={Format.coord(top_at!(key, spot_x!()))} r="4" />
 						)}
-						<text x={Format.coord(spot_x!())} y={Format.coord(top - 8.0)}>{spot_text!(|i, _| format(StackedAreaChart.whole(goal!(), i)))}</text>
-						<text x={Format.coord(spot_x!())} y={Format.coord(bottom + 20.0)}>{spot_text!(|_, at| format_x(at))}</text>
+						<text class="over" x={Format.coord(text_x!(over_text!()))} y={Format.coord(top - 8.0)}>{over_text!()}</text>
+						<text class="under" x={Format.coord(text_x!(under_text!()))} y={Format.coord(bottom + 20.0)}>{under_text!()}</text>
 					</g>
 				</svg>
 				{# Over the plot: the pointer, or a finger held down, finds the nearest point by where it is across. }
@@ -185,8 +240,8 @@ StackedAreaChart := [].{
 				></div>
 				{# Without the legend, what it would say of the point pointed at, beside it, while one is (`spotted!()` first: a condition opening with a fixed value is taken as fixed, see D-175). }
 				{if spotted!() and !legend {
-					<div class="tip" class:flip={StackedAreaChart.flips(spot_x!())} style:left={StackedAreaChart.tip_left(spot_x!())} aria-hidden="true">
-						<div class="when">{spot_text!(|_, at| format_x(at))}</div>
+					<div class="tip" class:flip={tip!().flip} style:left={StackedAreaChart.tip_left(tip!().x)} aria-hidden="true">
+						<div class="when">{under_text!()}</div>
 						<ul>
 							{...keys!().map(|key|
 								<li key={key} data-slot={slot_of!(key)} style:--band={layer_of!(key).color}>
@@ -262,16 +317,26 @@ StackedAreaChart := [].{
 			"${StackedAreaChart.curve(upper)}L${StackedAreaChart.curve({ points: lower.points.rev(), slopes: lower.slopes.rev() }).drop_prefix("M")}Z"
 		}
 
-	## What each band says in the legend: its value at the point pointed at (`hover`), or while none
-	## is, at the last point or all its points' added up (`resting`), and its share of the whole there
-	## (`Format.shares`; none when it is alone).
-	said : StackedAreaChart.Drawn, Try(U64, [None]), [Last, Sum], (Dec -> Str) -> List(StackedAreaChart.Said)
-	said = |goal, hover, resting, format| {
+	## What the legend speaks of: the stretch dragged over, where it is added up, else the point.
+	looked : Try(U64, [None]), Try(Stretch.Ends, [None]), [Last, Sum] -> Looked
+	looked = |hover, span, resting|
+		match (hover, span, resting) {
+			(_, Ok(ends), Sum) => Some(ends)
+			(Ok(i), _, _) => One(i)
+			_ => Nothing
+		}
+
+	## What each band says in the legend: its value at the point looked at, or a stretch's added up, or
+	## with nothing looked at, at the last point or all its points' added up (`resting`), and its share
+	## of the whole there (`Format.shares`; none when it is alone).
+	said : StackedAreaChart.Drawn, Looked, [Last, Sum], (Dec -> Str) -> List(StackedAreaChart.Said)
+	said = |goal, looked_at, resting, format| {
 		values = goal.layers.map(
 			|layer|
-				match hover {
-					Ok(i) => layer.values.get(i) ?? 0.0
-					Err(_) =>
+				match looked_at {
+					One(i) => layer.values.get(i) ?? 0.0
+					Some(ends) => Stretch.sum(layer.values, ends)
+					Nothing =>
 						match resting {
 							Last => layer.values.last() ?? 0.0
 							Sum => layer.values.fold(0.0, |sum, value| sum + value)
@@ -281,6 +346,17 @@ StackedAreaChart := [].{
 		shares = Format.shares(values)
 		alone = goal.layers.len() < 2
 		goal.layers.map_with_index(|layer, i| { key: layer.key, value: format(values.get(i) ?? 0.0), share: if (alone) "" else shares.get(i) ?? "" })
+	}
+
+	## What a stretch of points says of the whole: amounts added up, beside as many points' before them,
+	## or what changed of a running total.
+	summed : StackedAreaChart.Drawn, Stretch.Ends, [Last, Sum], List(Dec), (Dec -> Str), Str -> Str
+	summed = |goal, (a, b), resting, ahead, format, before| {
+		wholes = goal.xs.map_with_index(|_, i| StackedAreaChart.whole(goal, i))
+		match resting {
+			Sum => Stretch.summed(Stretch.sum(wholes, (a, b)), Stretch.earlier(ahead, wholes, (a, b)), format, before)
+			Last => Stretch.changed(wholes.get(a) ?? 0.0, wholes.get(b) ?? 0.0, format)
+		}
 	}
 
 	## The whole at the `i`th point: every band's value there.
@@ -380,9 +456,10 @@ StackedAreaChart := [].{
 		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} />
 	</story>
 
-	# Point at the chart: the day's values show in a box by the line.
+	# Point at the chart: the day's values show in a box by the line. Drag over some days: their sum, beside
+	# as many days' before them.
 	<story name="Without a legend">
-		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} legend={Bool.False} />
+		<StackedAreaChart data!={|| story_data} label="Visits each day by source" resting={Sum} legend={Bool.False} earlier!={|| [52.0, 61.0, 58.0, 70.0, 66.0, 74.0, 81.0]} />
 	</story>
 
 	# Another period, and other bands: the chart glides from one to the other.
@@ -530,6 +607,7 @@ StackedAreaChart := [].{
 			opacity: 0;
 		}
 
+		.span,
 		.spot {
 			opacity: 0;
 			transition: opacity 0.15s;
@@ -538,6 +616,15 @@ StackedAreaChart := [].{
 
 		.spot.shown {
 			opacity: 1;
+		}
+
+		/* Under the bands, so it is as strong beside them as through them. */
+		.span {
+			fill: currentColor;
+		}
+
+		.span.shown {
+			opacity: var(--chart-span, 0.1);
 		}
 
 		.spot line {
@@ -638,6 +725,10 @@ top = 24.0
 bottom : Dec
 bottom = 288.0
 
+## The chart given no points before its first.
+none_earlier! : () => List(Dec)
+none_earlier! = || []
+
 ## The stories' data: a week of visits from three sources.
 story_data : StackedAreaChart.Data
 story_data = {
@@ -730,22 +821,36 @@ expect {
 # Each band says its value and its share, at the last point or the one pointed at.
 expect {
 	drawn = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Wind", values: [10.0, 25.0] }, { label: "Solar", values: [30.0, 75.0] }] })
-	last = StackedAreaChart.said(drawn, Err(None), Last, |value| Format.num(value, 0)).map(|entry| (entry.value, entry.share))
-	first = StackedAreaChart.said(drawn, Ok(0), Last, |value| Format.num(value, 0)).map(|entry| entry.share)
+	last = StackedAreaChart.said(drawn, Nothing, Last, |value| Format.num(value, 0)).map(|entry| (entry.value, entry.share))
+	first = StackedAreaChart.said(drawn, One(0), Last, |value| Format.num(value, 0)).map(|entry| entry.share)
 	last == [("25", "25%"), ("75", "75%")] and first == ["25%", "75%"] and StackedAreaChart.whole(drawn, 1) == 100.0
 }
 
-# Resting on the sum, each band says all its points' added up; a point pointed at, that one's.
+# Resting on the sum, each band says all its points' added up; a point pointed at, that one's; a
+# stretch, its own.
 expect {
-	drawn = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Wind", values: [10.0, 15.0] }, { label: "Solar", values: [70.0, 5.0] }] })
-	said = |hover| StackedAreaChart.said(drawn, hover, Sum, |value| Format.num(value, 0)).map(|entry| (entry.value, entry.share))
-	said(Err(None)) == [("25", "25%"), ("75", "75%")] and said(Ok(1)) == [("15", "75%"), ("5", "25%")]
+	drawn = StackedAreaChart.place({ xs: [0.0, 1.0, 2.0], bands: [{ label: "Wind", values: [10.0, 15.0, 0.0] }, { label: "Solar", values: [60.0, 5.0, 10.0] }] })
+	said = |at| StackedAreaChart.said(drawn, at, Sum, |value| Format.num(value, 0)).map(|entry| (entry.value, entry.share))
+	said(Nothing) == [("25", "25%"), ("75", "75%")] and said(One(1)) == [("15", "75%"), ("5", "25%")] and said(Some((1, 2))) == [("15", "50%"), ("15", "50%")]
+}
+
+# A stretch of amounts is their sum beside that of as many before it, which may be ahead of the chart's
+# first; of a running total, what changed, and its legend says the point's.
+expect {
+	drawn = StackedAreaChart.place({ xs: [0.0, 1.0, 2.0], bands: [{ label: "Wind", values: [10.0, 15.0, 0.0] }, { label: "Solar", values: [60.0, 5.0, 10.0] }] })
+	said = |ends, resting, ahead| StackedAreaChart.summed(drawn, ends, resting, ahead, Format.short, "before")
+	said((1, 2), Sum, [5.0, 10.0]) == "30 (−63%, 80 before)"
+		and said((1, 2), Sum, []) == "30"
+		and said((0, 1), Last, []) == "70 → 20 (−71%)"
+		and StackedAreaChart.looked(Ok(2), Ok((1, 2)), Sum) == Some((1, 2))
+		and StackedAreaChart.looked(Ok(2), Ok((1, 2)), Last) == One(2)
+		and StackedAreaChart.looked(Err(None), Err(None), Sum) == Nothing
 }
 
 # A band alone says its value, not its share of itself.
 expect {
 	drawn = StackedAreaChart.place({ xs: [0.0, 1.0], bands: [{ label: "Wind", values: [3.0, 848.0] }] })
-	StackedAreaChart.said(drawn, Err(None), Last, |value| Format.num(value, 0)) == [{ key: "Wind", value: "848", share: "" }]
+	StackedAreaChart.said(drawn, Nothing, Last, |value| Format.num(value, 0)) == [{ key: "Wind", value: "848", share: "" }]
 }
 
 # Gliding: a fifth of the way in a frame. A band the data no longer has closes up over the others'

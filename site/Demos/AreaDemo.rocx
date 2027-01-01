@@ -7,21 +7,22 @@ import Shuffle
 
 ## A shop's orders each day for a fortnight, a band for each place they came from: the charts page's
 ## `<StackedAreaChart>`. The legend says each band's orders over the fortnight (`resting={Sum}`), or
-## a day's while one is pointed at. Another fortnight glides each band to its new values.
+## a day's while one is pointed at. Dragged over some days, they are added up beside as many days before
+## them, which may be in the fortnight before (`earlier!`). Another fortnight glides each band to its new values.
 AreaDemo := [].{
-	Fortnight : { seed : U64, orders : StackedAreaChart.Data }
+	Fortnight : { seed : U64, orders : StackedAreaChart.Data, before : List(Dec) }
 
 	view! : {} => Html
 	view! = |{}| {
 		(fortnight!, set_fortnight!) = create_signal!(AreaDemo.fortnight(11))
 		(look!, set_look!) = create_signal!(Shuffle.first)
 		<Shuffle roll!={|| set_fortnight!(AreaDemo.fortnight(fortnight!().seed))} look!={look!} set_look!={set_look!}>
-			{<StackedAreaChart data!={fortnight!().orders} label="A shop's orders each day for a fortnight, by where they came from" format={|orders| Format.num(orders, 0)} format_x={|day| "Day ${Format.num(day + 1.0, 0)}"} smooth={look!() != Blueprint} resting={Sum} />}
+			{<StackedAreaChart data!={fortnight!().orders} label="A shop's orders each day for a fortnight, by where they came from" format={|orders| Format.num(orders, 0)} format_x={|day| "Day ${Format.num(day + 1.0, 0)}"} smooth={look!() != Blueprint} resting={Sum} earlier!={|| fortnight!().before} />}
 		</Shuffle>
 	}
 
 	## A fortnight's orders: from each place, each day 60% to 140% of its usual, and half as many
-	## again at the weekend.
+	## again at the weekend; and how many came in all on each day of the one before.
 	fortnight : U64 -> AreaDemo.Fortnight
 	fortnight = |seed| {
 		var $seed = seed
@@ -36,7 +37,13 @@ AreaDemo := [].{
 			}
 			$bands = $bands.append({ label: source.label, values: $values })
 		}
-		{ seed: $seed, orders: { xs: days.map(|day| day.to_dec()), bands: $bands } }
+		var $before = []
+		for _ in days {
+			roll = Random.below($seed, 41)
+			$seed = roll.seed
+			$before = $before.append((60 + roll.value).to_dec())
+		}
+		{ seed: $seed, before: $before, orders: { xs: days.map(|day| day.to_dec()), bands: $bands } }
 	}
 }
 

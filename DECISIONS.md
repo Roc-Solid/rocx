@@ -19719,7 +19719,7 @@ fixes still show on that nightly. The Linux compilers ran a program in container
 
 ## D-292 Dragged along, a line chart says what changed between two points
 
-**Status.** Current (2027-01-01).
+**Status.** Changed by D-293 (2027-01-01: the stacked charts take a drag too, and add up).
 
 **Context.** Pointing at a `<LineChart>` shows one point. What people ask of a level over time (how many follow, a
 weight, a balance) is how much it changed over some days, and for that they read two points and worked out the percent
@@ -19748,3 +19748,35 @@ area or bar chart) the change between two days says little: a stretch there want
 
 **Tested.** packages/charts' expects (`Pick`, `LineChart.changed`); the docs site's charts by touch in Chromium and Gecko.
 By eye with a month of days at 1280 px by mouse and 390 px by touch, in both.
+
+## D-293 Dragged over days of amounts, a stacked chart adds them up beside as many before
+
+**Status.** Current (2027-01-01).
+
+**Context.** D-292 made a drag along a `<LineChart>` say what changed between its ends, which is right for a level (how
+many follow, a balance). Of amounts (views, orders, posts each day) the change between two days says little. What a
+reader wants there is what the days came to, and whether that is more than the same number of days before.
+
+**Decision.**
+
+- **A drag over amounts is their sum**, both ends' days in it: `12.4k (+35%, 9.2k before)` over the plot, the days under
+  it, and each band's or series' own sum in the legend, or in the box without one.
+- **It is compared with as many marks just before it.** Near the chart's start those are ahead of its first, so the app
+  gives their wholes: `earlier! : () => List(Dec)`, oldest first, as many as the chart has being enough for any stretch.
+  Where there are too few, the sum stands alone rather than beside a shorter stretch's. Of nothing before there is no
+  percent: `5 (0 before)`.
+- **`<StackedBarChart>` always adds up**, as its columns are amounts. **`<StackedAreaChart>` does with `resting={Sum}`**, which
+  already says its points add up; with `Last`, a running total, it says what changed of its whole, as a line chart does.
+- **`before : Str ?? "before"`** is the one word shown, a prop as `<DonutChart>`'s `total` is.
+- The arithmetic and the words are `Stretch`'s, for the three charts and an app's own. A percent below nothing has a minus
+  sign, `−3.3%`, where D-292's had a hyphen.
+
+**Not done.** `<BarChart>`, `<MultiLineChart>` and `<Heatmap>` take a drag as they did, one mark at a time.
+
+**Alternatives.** The earlier points as part of `data!`: a stacked bar chart's data is a list of columns with no room for
+it, and a band that had something then and nothing now would have to be drawn for its past to count. The earlier
+sum in the chart's own colour beside it: a second shape to explain for one number.
+
+**Reversible.** Yes: without `span!` in the two charts a drag is one mark again.
+
+**Tested.** packages/charts' expects (`Stretch`, the charts' own); the docs site's charts by touch in Chromium and Gecko.

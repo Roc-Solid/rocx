@@ -574,7 +574,8 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-261 packages/auth keeps users' passwords
 - D-287 A stacked bar chart for counts of a day: its series' colours, no legend, labels that fit
 - D-290 A chart over time opens and closes around the days it keeps, and its bands come and go
-- D-292 Dragged along, a line chart says what changed between two points
+- D-292 Dragged along, a line chart says what changed between two points (changed by D-293)
+- D-293 Dragged over days of amounts, a stacked chart adds them up beside as many before
 
 ### rocx, the build, the tests and these docs
 

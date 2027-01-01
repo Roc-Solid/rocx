@@ -171,13 +171,16 @@ view! = |_|
 						<tr><td><code>{"colors : List(Str) ?? []"}</code></td><td>The series' colours, in their order (any CSS colour). A series given none, or <code>""</code>, has the chart's for its place (<code>--chart-1</code> for the first).</td></tr>
 						<tr><td><code>{"legend : Bool ?? Bool.True"}</code></td><td>Whether the legend is drawn over the chart. Without it (<code>Bool.False</code>, for a page that names the series once for several charts), the column under the pointer gets a box beside it instead, saying its label and each series' value.</td></tr>
 						<tr><td><code>{"rise : Bool ?? Bool.False"}</code></td><td>Whether the chart opens with nothing drawn and its columns grow from the axis: for one that comes onto a page already there. On a page's first render it would be empty until the browser runs.</td></tr>
+						<tr><td><code>{"earlier! : (() => List(Dec)) ?? none"}</code></td><td>The total of each of the columns before the chart's first, oldest first. Dragged over some, the chart says their sum and how it compares with as many before them (<code>12.4k (+35%, 9.2k before)</code>), and near its start those are ahead of its first. As many as the chart has are enough. Without them, a stretch with too few before it says its sum alone.</td></tr>
+						<tr><td><code>{"before : Str ?? \"before\""}</code></td><td>The word after what the ones before came to.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
 			<p>
 				The axis runs from zero to the tallest column, widened to round numbers. With more columns than their
 				labels have room for (a month of days), every second, third or later one has its label, and the one
-				you point at always. Tab reaches each column; a screen reader reads its label and each series' value.
+				you point at always. Dragging from one column to another, by mouse or finger, adds them up: their total
+				over the plot, each series' in the box without a legend. Tab reaches each column; a screen reader reads its label and each series' value.
 			</p>
 
 			<Heading id="line">{"<LineChart>"}</Heading>
@@ -257,6 +260,8 @@ view! = |_|
 						<tr><td><code>{"resting : [Last, Sum] ?? Last"}</code></td><td>What the legend says while no point is pointed at: each band's value at the last point (<code>Last</code>, a running total's now), or all its points' added up (<code>Sum</code>, of a count each day the period's, as the demo's fortnight).</td></tr>
 						<tr><td><code>{"legend : Bool ?? Bool.True"}</code></td><td>Whether the legend is drawn over the chart. Without it (<code>Bool.False</code>, for a page that names the bands once for several charts), the point under the pointer gets a box beside its line instead, saying its <code>x</code> and each band's label, value and share there, as the legend would.</td></tr>
 						<tr><td><code>{"rise : Bool ?? Bool.False"}</code></td><td>Whether the chart opens with nothing drawn and its bands rise to the data, as the stacked bar chart's <code>rise</code>.</td></tr>
+						<tr><td><code>{"earlier! : (() => List(Dec)) ?? none"}</code></td><td>The whole at each of the points before the chart's first, oldest first, for a chart of amounts (<code>{"resting={Sum}"}</code>). Dragged over some, the chart says their sum and how it compares with as many before them (<code>12.4k (+35%, 9.2k before)</code>), and near its start those are ahead of its first. As many as the chart has are enough. Without them, a stretch with too few before it says its sum alone.</td></tr>
+						<tr><td><code>{"before : Str ?? \"before\""}</code></td><td>The word after what the ones before came to.</td></tr>
 					</tbody>
 				</table>
 			</TableWrap>
@@ -542,7 +547,7 @@ view! = |_|
 						<tr><td><code>--chart-heat-low</code>, <code>--chart-heat-high</code></td><td>A heatmap's colours at zero and at the greatest value.</td></tr>
 						<tr><td><code>--chart-fill</code>, <code>--chart-stroke</code>, <code>--chart-stroke-width</code>, <code>--chart-outline</code></td><td>The marks' fill opacity (a stacked area chart's bands 0.3 unless set) and outline. With <code>--chart-outline: 1</code>, a slice or a part is outlined in its own colour instead of the surface's.</td></tr>
 						<tr><td><code>--chart-radius</code>, <code>--chart-dot</code>, <code>--chart-line-width</code>, <code>--chart-area</code></td><td>Bars' rounded corners, dots' radius, lines' width, and the shading under a line (0 for none).</td></tr>
-						<tr><td><code>--chart-span</code></td><td>The shading of a stretch dragged over on a line chart, in the line's colour (0.14 of it).</td></tr>
+						<tr><td><code>--chart-span</code></td><td>The shading of a stretch dragged over: on a line chart in the line's colour (0.14 of it), on a stacked area chart in the text's (0.1).</td></tr>
 						<tr><td><code>--chart-grid</code>, <code>--chart-grid-dash</code>, <code>--chart-axis</code>, <code>--chart-muted</code></td><td>The grid and its dashes, the axis, and the text of ticks and labels.</td></tr>
 						<tr><td><code>--chart-surface</code>, <code>--chart-font</code>, <code>--chart-font-size</code>, <code>--chart-glow</code></td><td>The background behind the marks (it shows in the gaps between slices and parts), the font, its size (12px of a chart 640 wide, which shrinks with it: a chart as wide as a phone wants about 20px), and a <code>filter</code> on the marks (Neon's <code>drop-shadow</code>).</td></tr>
 					</tbody>
@@ -568,6 +573,7 @@ view! = |_|
 						<tr><td><code>Glide</code></td><td>a chart over time on its way to more points, or fewer: <code>together(was, now)</code>, the <code>x</code>s of both, each once; <code>spots(xs, places)</code>, where each place is among a line's points, and <code>value(values, spot)</code>, the line's value there (<code>Err(Outside)</code> past its ends); <code>crowded(drawn, goal)</code>, whether an axis is still so much longer than it will be that its ticks would stand on each other</td></tr>
 						<tr><td><code>Keys</code></td><td><code>unique(labels)</code>, a key per label (<code>Jan#1</code> for a second <code>Jan</code>); <code>merge(was, now)</code>, the keys <code>now</code>, with each key only <code>was</code> has (one on its way out) kept after the key it followed; <code>slots(was, keys)</code>, a colour slot for each key that stays with it, each <code>{"{ name: key, value: slot }"}</code>; <code>slot_of(slots, key)</code></td></tr>
 						<tr><td><code>Pick</code></td><td>which mark someone looks at, by its key: the one the pointer is over, else the one a press kept (a second press lets go of it). <code>Pick.none</code>; <code>shown(pick)</code>, the mark to show; and what the pointer and the keyboard do: <code>over(pick, key)</code>, <code>press</code>, <code>lift</code>, <code>leave(pick)</code>, <code>focus</code>, <code>blur</code>. Dragged from one mark to another, <code>span(pick)</code> is the two, kept once let go</td></tr>
+						<tr><td><code>Stretch</code></td><td>marks next to each other, dragged over: <code>between(span, keys)</code>, the places of the first and the last, left to right; <code>holds(ends, i)</code>, whether a mark is among them; <code>sum(values, ends)</code>, their values added up; <code>earlier(before, values, ends)</code>, those of as many just before; <code>percent(from, to)</code>, <code>"+20%"</code>; <code>changed(from, to, format)</code>, <code>"91 → 109 (+20%)"</code>; <code>summed(total, earlier, format, word)</code>, <code>"12.4k (+35%, 9.2k before)"</code>; <code>held_in(x, words)</code> and <code>beside(ends, x)</code>, where the words and a box go in the charts' drawing</td></tr>
 						<tr><td><code>Candles</code></td><td>what <a href="#candles">the candle chart</a> draws with: sessions as weeks and months, a range moved and zoomed, the candles' paths</td></tr>
 					</tbody>
 				</table>

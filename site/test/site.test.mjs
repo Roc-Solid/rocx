@@ -802,10 +802,11 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		await page.touchDrag(at(plot, 4 / 23), [at(plot, 14 / 23)], { hold: 400, lift: false });
 		await says(hour, "4:00 – 14:00", "held and moved: the stretch from where it began");
 		const change = `document.querySelector("${line} .spot text").textContent`;
-		const [, from, to, percent] = (await page.eval(change)).match(/^([\d.]+k?) → ([\d.]+k?) \(([+-][\d.]+)%\)$/) ?? assert.fail(await page.eval(change));
+		const [, from, to, percent] = (await page.eval(change)).match(/^([\d.]+k?) → ([\d.]+k?) \(([+−][\d.]+)%\)$/) ?? assert.fail(await page.eval(change));
 		const [began, ended] = [from, to].map((value) => parseFloat(value) * (value.endsWith("k") ? 1000 : 1));
+		const signed = (percent) => Number(percent.replace("−", "-"));
 		// The values as written are rounded (1.2k), and the percent is of the data's own.
-		assert.ok(Math.abs(((ended - began) * 100) / began - Number(percent)) < Math.abs(Number(percent)) * 0.08 + 1, `${await page.eval(change)}: the change in percent`);
+		assert.ok(Math.abs(((ended - began) * 100) / began - signed(percent)) < Math.abs(signed(percent)) * 0.08 + 1, `${await page.eval(change)}: the change in percent`);
 		await page.lift();
 		await stays(hour, "4:00 – 14:00", "lifted, still chosen");
 		assert.equal(await page.eval(`document.querySelector("${line} .span").classList.contains("shown")`), true, "and shaded");
@@ -823,6 +824,37 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		const again = await box(`${line} .strips`);
 		await page.tap(at(again, 6 / 23).x, at(again, 6 / 23).y);
 		await says(hour, "none", "tapped again, let go of");
+
+		// Of amounts each day it adds them up, beside as many days before them: within the chart, or ahead
+		// of its first day (the fortnight before). What each band says in the legend is its days' sum too.
+		{
+			const area = "[data-demo=chart-area]";
+			const span = await box(`${area} .strips`);
+			const wholes = async () => page.eval(`[...document.querySelectorAll("${area} .legend .amount")].map((amount) => Number(amount.textContent)).reduce((sum, value) => sum + value, 0)`);
+			const over = `document.querySelector("${area} .over").textContent`;
+			const wholeOf = async (day) => {
+				await page.tap(at(span, Math.min(Math.max(day / 13, 0.01), 0.99)).x, at(span, 0.5).y);
+				await page.wait(`document.querySelector("${area} .under").textContent === "Day ${day + 1}"`, 3000);
+				return Number(await page.eval(over));
+			};
+			const each = [];
+			for (const day of [2, 3, 4, 5]) each.push(await wholeOf(day));
+			await page.touchDrag(at(span, 4 / 13), [at(span, 5 / 13)], { hold: 400 });
+			await says(`document.querySelector("${area} .under").textContent`, "Day 5 – Day 6", "two days dragged over");
+			const [sum, earlier] = [each[2] + each[3], each[0] + each[1]];
+			const [, total, more, before] = (await page.eval(over)).match(/^(\d+) \((?:([+−]?[\d.]+)%, )?(\d+) before\)$/) ?? assert.fail(await page.eval(over));
+			assert.deepEqual([Number(total), Number(before), await wholes()], [sum, earlier, sum], await page.eval(over));
+			assert.ok(Math.abs(signed(more) - ((sum - earlier) * 100) / earlier) <= 0.5, await page.eval(over));
+			await page.touchDrag(at(span, 0.01), [at(span, 2 / 13)], { hold: 400 });
+			await page.wait(`/^\\d+ \\(.*\\d+ before\\)$/.test(${over}) && document.querySelector("${area} .under").textContent === "Day 1 – Day 3"`, 3000).catch(async () => assert.fail(`the first three days: ${await page.eval(over)}`));
+			// Columns too: with none before the first to compare with, the sum alone.
+			const parts = await box("[data-demo=chart-stacked] .hit");
+			const columns = await page.eval(`document.querySelectorAll("[data-demo=chart-stacked] .column:not([inert])").length`);
+			await page.touchDrag(at(parts, 0.5 / columns), [at(parts, 2.5 / columns)], { hold: 400 });
+			await says(`document.querySelector("[data-demo=chart-stacked] .under").textContent`, "Jan – Mar", "three months dragged over");
+			assert.match(await page.eval(`document.querySelector("[data-demo=chart-stacked] .over").textContent`), /^\d+$/);
+			assert.equal(await page.eval(`document.querySelectorAll("[data-demo=chart-stacked] .part.active").length`), 9, "three sources' parts of three months");
+		}
 
 		// Bars and cells are found the same way.
 		const bars = await box("[data-demo=chart-bar] .hit");

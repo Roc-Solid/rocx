@@ -8,6 +8,7 @@ import charts.Glide
 import charts.Keys
 import charts.Pick
 import charts.Scale
+import charts.Stretch
 import charts.Ticks
 
 ## A column for each of `data!`'s entries, its values stacked from the axis up, one for each of
@@ -18,7 +19,8 @@ import charts.Ticks
 ## label's, so a new one grows from the axis as the others make room, and one whose label is gone
 ## shrinks into the axis as it fades. A part is its series', so with other `series` a new one's grow and
 ## those of one that is gone close up. Once they are there, nothing runs. Pointing at a column, or
-## reaching it with Tab, shows its total. With more columns than their labels have room for (a month
+## reaching it with Tab, shows its total. Dragging from one column to another adds them all up, and says
+## how that compares with as many columns before them: `12 (+20%, 10 before)`. With more columns than their labels have room for (a month
 ## of days), every second, third or later one has its label, and the one pointed at always.
 ##
 ## `label` names the chart for screen readers, `format` writes a value (`Format.short` unless
@@ -26,8 +28,11 @@ import charts.Ticks
 ## are the series' colours, in their order (any CSS colour, `"#c0392b"` or `"var(--brand)"`); one
 ## given none, or `""`, has the chart's for its place (`--chart-1` to `--chart-5`: a sixth series
 ## shares one). `legend` (on unless said) can leave the legend out, for a page that names the series
-## elsewhere: then a box beside the column pointed at says its label and each series' value. A value
-## below zero counts as zero. `rise` (off unless said) opens the chart with nothing drawn and has the
+## elsewhere: then a box beside the column pointed at, or the ones dragged over, says its label and each
+## series' value. A value below zero counts as zero. `earlier!` is the total of each of the columns
+## before the chart's first, oldest first, for a drag near its start to be compared too: as many as the
+## chart has are enough for any (without them, one with too few before it says its sum alone), and
+## `before` is the word after what they came to. `rise` (off unless said) opens the chart with nothing drawn and has the
 ## columns grow from the axis: for one that comes onto a page already there. A page's first render has
 ## no frames, so there it would stay empty until the browser runs.
 StackedBarChart := [].{
@@ -49,11 +54,12 @@ StackedBarChart := [].{
 	## What is drawn: the series, the columns, how many slots there are, and the axis's ends.
 	Drawn : { series : List(StackedBarChart.Series), columns : List(StackedBarChart.Placed), count : Dec, domain : (Dec, Dec) }
 
-	Props := { data! : () => List(StackedBarChart.Column), series : List(Str), label : Str, format : (Dec -> Str) ?? Format.short, padding : Dec ?? 0.3, colors : List(Str) ?? [], legend : Bool ?? Bool.True, rise : Bool ?? Bool.False }
+	Props := { data! : () => List(StackedBarChart.Column), series : List(Str), label : Str, format : (Dec -> Str) ?? Format.short, padding : Dec ?? 0.3, colors : List(Str) ?? [], legend : Bool ?? Bool.True, rise : Bool ?? Bool.False, earlier! : (() => List(Dec)) ?? none_earlier!, before : Str ?? "before" }
 
 	view! : Props => Html
 	view! = |props| {
 		data! = props.data!
+		earlier! = props.earlier!
 		format = props.format
 		series! = create_memo!(|| StackedBarChart.named(props.series, props.colors))
 		rows! = create_memo!(|| StackedBarChart.keyed(data!(), series!().len()))
@@ -98,12 +104,61 @@ StackedBarChart := [].{
 				Err(_) => Bool.False
 			}
 		}
-		spot! = || {
-			match hover!() {
-				Ok(key) => { column: row_of!(key), at: x!().center(placed!(key).slot) }
-				Err(_) => { column: { label: "", values: [] }, at: left }
+		# The columns dragged over, by their places, and whether one is among them, or is the one pointed at.
+		span! = create_memo!(|| Stretch.between(Pick.span(pick!()), rows!().map(|row| row.key)))
+		spanned! = || {
+			match span!() {
+				Ok(_) => Bool.True
+				Err(_) => Bool.False
 			}
 		}
+		lit! = create_memo!(
+			|| {
+				ends = span!()
+				if spanned!() {
+					rows!().map_with_index(|row, i| { key: row.key, on: Stretch.holds(ends, i) }).keep_if(|one| one.on).map(|one| one.key)
+				} else {
+					match hover!() {
+						Ok(key) => [key]
+						Err(_) => []
+					}
+				}
+			},
+		)
+		center! = |key| x!().center(placed!(key).slot)
+		# From the first's left to the last's right, or the middle of the one pointed at, twice.
+		reach! = || {
+			match (lit!().first(), lit!().last()) {
+				(Ok(a), Ok(b)) => if (spanned!()) (center!(a) - x!().width() / 2.0, center!(b) + x!().width() / 2.0) else (center!(a), center!(a))
+				_ => (left, left)
+			}
+		}
+		middle! = || {
+			(from, to) = reach!()
+			(from + to) / 2.0
+		}
+		# What the box says: the column's own, or the stretch's, added up.
+		spot! = || {
+			match (span!(), hover!()) {
+				(Ok(ends), _) => StackedBarChart.together(rows!(), ends)
+				(_, Ok(key)) => row_of!(key)
+				_ => { label: "", values: [] }
+			}
+		}
+		tip! = || {
+			(from, _) = reach!()
+			if (spanned!()) Stretch.beside(reach!(), center!(Pick.shown(pick!()) ?? "")) else { x: from, flip: StackedBarChart.flips(from) }
+		}
+		over_text! = || {
+			match span!() {
+				Ok(ends) => {
+					totals = rows!().map(|row| row.column.values.fold(0.0, |sum, value| sum + value))
+					Stretch.summed(Stretch.sum(totals, ends), Stretch.earlier(earlier!(), totals, ends), format, props.before)
+				}
+				Err(_) => ""
+			}
+		}
+		under_text! = || if (spanned!()) spot!().label else ""
 		total! = |key| placed!(key).values.fold(0.0, |sum, value| sum + value)
 		said! = |row| {
 			parted = List.map2(props.series, row.column.values, |name, value| "${name} ${format(value)}")
@@ -124,7 +179,7 @@ StackedBarChart := [].{
 				)}
 			</ul>
 			<div class="plot">
-			<svg viewBox="0 0 640 320" role="group" aria-label={props.label} class:sparse={every!() > 1} class:spotting={spotted!()}>
+			<svg viewBox="0 0 640 320" role="group" aria-label={props.label} class:sparse={every!() > 1} class:spotting={spotted!()} class:spanning={spanned!()}>
 				<g class="ticks" aria-hidden="true">
 					{...StackedBarChart.ticks(goal!()).map(|tick|
 						<g key={Format.num(tick, 9)} class:out={StackedBarChart.outside(drawn!().domain, goal!().domain, tick)} transition={Transition.fade}>
@@ -137,7 +192,7 @@ StackedBarChart := [].{
 				{...StackedBarChart.pieces(rows!(), shown!()).map(|piece|
 					<rect key={"${piece.key}|${piece.part}"}
 						class="part"
-						class:active={hover!() == Ok(piece.key)}
+						class:active={lit!().contains(piece.key)}
 						data-slot={slot_of(series_of!(piece.part).place)}
 						style:--part={series_of!(piece.part).color}
 						x={Format.coord(x!().at(placed!(piece.key).slot))}
@@ -166,6 +221,11 @@ StackedBarChart := [].{
 					</g>
 				)}
 				<line class="axis" x1={Format.coord(left)} x2={Format.coord(right)} y1={Format.coord(bottom)} y2={Format.coord(bottom)} />
+				{# Of a stretch: its sum over the plot, and its first and last column under it. }
+				<g class="stretch" aria-hidden="true">
+					<text class="over" x={Format.coord(Stretch.held_in(middle!(), over_text!()))} y={Format.coord(top - 8.0)}>{over_text!()}</text>
+					<text class="under" x={Format.coord(Stretch.held_in(middle!(), under_text!()))} y={Format.coord(bottom + 20.0)}>{under_text!()}</text>
+				</g>
 				{# Over the plot: the pointer, or a finger held down, finds a column by where it is across. }
 				<rect
 					class="hit"
@@ -181,14 +241,14 @@ StackedBarChart := [].{
 			</svg>
 				{# Without the legend, what the column pointed at has of each series, beside it (`spotted!()` first: a condition opening with a fixed value is taken as fixed, see D-175). }
 				{if spotted!() and !props.legend {
-					<div class="tip" class:flip={StackedBarChart.flips(spot!().at)} style:left={StackedBarChart.tip_left(spot!().at)} aria-hidden="true">
-						<div class="when">{spot!().column.label}</div>
+					<div class="tip" class:flip={tip!().flip} style:left={StackedBarChart.tip_left(tip!().x)} aria-hidden="true">
+						<div class="when">{spot!().label}</div>
 						<ul>
 							{...series!().map(|one|
 								<li key={one.key} data-slot={slot_of(one.place)} style:--part={one.color}>
 									<span class="swatch"></span>
 									<span class="name">{one.name}</span>
-									<strong class="amount">{format(spot!().column.values.get(one.place) ?? 0.0)}</strong>
+									<strong class="amount">{format(spot!().values.get(one.place) ?? 0.0)}</strong>
 								</li>
 							)}
 						</ul>
@@ -212,6 +272,18 @@ StackedBarChart := [].{
 	keyed = |columns, parts| {
 		fitted = columns.map(|column| { label: column.label, values: List.repeat(0.0, parts).map_with_index(|_, i| Dec.max(column.values.get(i) ?? 0.0, 0.0)) })
 		List.map2(Keys.unique(fitted.map(|column| column.label)), fitted, |key, column| { key, column })
+	}
+
+	## Some columns next to each other as one: from the first's label to the last's, and each series' values
+	## added up.
+	together : List(StackedBarChart.Row), Stretch.Ends -> StackedBarChart.Column
+	together = |rows, (a, b)| {
+		label_at = |i| rows.get(i).map_ok(|row| row.column.label) ?? ""
+		parts = rows.first().map_ok(|row| row.column.values.len()) ?? 0
+		{
+			label: "${label_at(a)} – ${label_at(b)}",
+			values: List.repeat(0.0, parts).map_with_index(|_, part| Stretch.sum(rows.map(|row| row.column.values.get(part) ?? 0.0), (a, b))),
+		}
 	}
 
 	## Each column's parts, one for each of the series, the first (the bottom one) first.
@@ -322,10 +394,10 @@ StackedBarChart := [].{
 		<StackedBarChart data!={|| story_month.take_first(6)} series={story_series} label="Orders each day, by shop" />
 	</story>
 
-	# Point at a column: what it has of each series shows in a box beside it. A month of days has a label
-	# under every third.
+	# Point at a column: what it has of each series shows in a box beside it; drag over some, and it is
+	# theirs together. A month of days has a label under every third.
 	<story name="A month, without a legend">
-		<StackedBarChart data!={|| story_month} series={story_series} colors={["#7d59dc", "", "orange"]} label="Orders each day, by shop" legend={Bool.False} />
+		<StackedBarChart data!={|| story_month} series={story_series} colors={["#7d59dc", "", "orange"]} label="Orders each day, by shop" legend={Bool.False} earlier!={|| List.repeat(2.0, 30)} />
 	</story>
 
 	<style>
@@ -453,6 +525,21 @@ StackedBarChart := [].{
 			opacity: 1;
 		}
 
+		/* Dragged over, the columns' sum and their days take the place of the one's own. */
+		.spanning .column.active .total,
+		.spanning .column .label,
+		.spanning .column.active .label {
+			opacity: 0;
+		}
+
+		.stretch text {
+			text-anchor: middle;
+			fill: currentColor;
+			font-weight: 600;
+			font-variant-numeric: tabular-nums;
+			pointer-events: none;
+		}
+
 		.legend {
 			display: flex;
 			flex-wrap: wrap;
@@ -574,6 +661,10 @@ slot_of = |place| (place % colors).to_str()
 color_of : List(Str), U64 -> Str
 color_of = |given, place| given.get(place) ?? ""
 
+## The chart given no columns before its first.
+none_earlier! : () => List(Dec)
+none_earlier! = || []
+
 ## The stories' data: a month of days, three shops' orders.
 story_month : List(StackedBarChart.Column)
 story_month = List.repeat(0, 30).map_with_index(|_, i| { label: "${(i + 1).to_str()} Nov", values: [(i * 5 % 4).to_dec(), (i * 7 % 3).to_dec(), (if (i % 6 == 2) 1 else 0).to_dec()] })
@@ -586,6 +677,9 @@ expect StackedBarChart.every(StackedBarChart.keyed(story_month.take_first(6), 3)
 expect StackedBarChart.every(StackedBarChart.keyed(story_month, 3)) == 3
 expect StackedBarChart.every([]) == 1
 expect StackedBarChart.nth(["a", "b", "c", "d", "e"], 2) == ["a", "c", "e"]
+
+# Two days dragged over, as one: from the first to the last, each shop's added up.
+expect StackedBarChart.together(StackedBarChart.keyed(story_month.take_first(6), 3), (1, 2)) == { label: "2 Nov – 3 Nov", values: [3.0, 3.0, 1.0] }
 
 # Orders are whole: no line at half an order.
 expect StackedBarChart.ticks(StackedBarChart.place(StackedBarChart.keyed([{ label: "Mon", values: [1.0, 1.0] }], 2), [])) == [0.0, 1.0, 2.0]
