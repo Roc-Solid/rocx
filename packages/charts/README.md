@@ -60,12 +60,17 @@ sessions as four paths, and a new one just appears. Its controls' words are Engl
 - **A finger** put down shows the one under it, and takes the choice along as it moves across. Lifted,
   it leaves it chosen, so its numbers can be read. A second tap on it lets go. Moved up or down, the
   finger scrolls the page, and what was chosen stays.
+- **Dragged along a `<LineChart>`**, by mouse or finger, from one point to another: the stretch between them is
+  shaded, over it stand both values and the change in percent (`91 → 109 (+20%)`), and under it both `x`s
+  (`26 Dec – 1 Jan`). Let go, it stays until something else is clicked or tapped. From zero or less there is no percent to
+  say, and the values stand alone.
 - **`<CandleChart>`** moves along its days when dragged. A finger held still for a third of a second
   first reads the days under it instead. A tap or a click keeps a day.
 
 What is kept is the day itself (a point's `x`, a bar's label), not its place, so it stays that one
 when data is added around it, and is let go of when its day is gone. `<DonutChart>` and `<ScatterChart>` have no days to go along: a tapped
-slice or dot has the focus, and shows until another does. `Pick` is this, for charts of your own.
+slice or dot has the focus, and shows until another does. `Pick` is this, for charts of your own, and `Pick.span` the
+stretch dragged over.
 
 ## On a phone
 

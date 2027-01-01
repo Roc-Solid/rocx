@@ -19716,3 +19716,35 @@ that puts back a field a rest pattern took out (`|{ items, ..rest }| { ..rest, i
 `test-server` (with Postgres), `test-engine`, `site`, `test-site`, `conformance --check`, `lint-rust`. `just compiler-bugs
 nightly-2026-12-30-86c7792` says what it did for D-289: the pin has only `rigid-row-rematch` left, and three of the fork's
 fixes still show on that nightly. The Linux compilers ran a program in containers.
+
+## D-292 Dragged along, a line chart says what changed between two points
+
+**Status.** Current (2027-01-01).
+
+**Context.** Pointing at a `<LineChart>` shows one point. What people ask of a level over time (how many follow, a
+weight, a balance) is how much it changed over some days, and for that they read two points and worked out the percent
+themselves. A drag was there already, and only took the one point along.
+
+**Decision.**
+
+- **A drag is a stretch**, by mouse or finger: from the point it began on to the one it is over. It is shaded, both ends
+  have a dot, over the plot stand both values and the change in percent, `91 → 109 (+20%)`, and under it both `x`s,
+  `26 Dec – 1 Jan`. The value under the finger is still among what is said, so nothing a drag showed before is lost.
+- **It reads left to right** whichever way it was dragged: from the earlier to the later.
+- **Let go, it stays**, as a point does, and is let go of by the next click or tap. A mouse passing over the chart shows
+  the point it is over, and the stretch again once it is off.
+- **The percent** is of the first value: to a tenth under 10%, whole above. From zero or less there is none, as nothing has no
+  percent, and the values stand alone.
+- **No new prop.** The values are written by `format` and the `x`s by `format_x`, as they were. `--chart-span` is how
+  strong the shading is. In the arithmetic, `Pick.span` is the stretch dragged over, for charts of an app's own.
+
+**Not done.** The other charts take a drag as they did, one point, bar or cell at a time. Of a count each day (a stacked
+area or bar chart) the change between two days says little: a stretch there wants its sum, which is another question.
+
+**Alternatives.** A prop to turn it on: every chart of a level would want it. The difference in place of the values (`+18
+(+20%)`): it needs a second writer for a signed value, and the reader loses what it was and is.
+
+**Reversible.** Yes: without `Pick.span` a drag is one point again.
+
+**Tested.** packages/charts' expects (`Pick`, `LineChart.changed`); the docs site's charts by touch in Chromium and Gecko.
+By eye with a month of days at 1280 px by mouse and 390 px by touch, in both.

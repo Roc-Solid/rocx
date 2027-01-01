@@ -218,6 +218,9 @@ view! = |_|
 				number (<a href={Paths.ecosystem_time}>packages/time</a>'s <code>Date.to_days_since_epoch</code>,
 				and <code>Date.from_days_since_epoch</code> for its labels). Pointing along the chart shows the
 				nearest point, its value over the plot and its <code>x</code> on the axis, in place of the ticks.
+				Dragging from one point to another, by mouse or finger, shows what changed between them: both values and
+				the change in percent over the plot, and both <code>x</code>s under it. It stays once let go, until
+				something else is clicked or tapped. From zero or less there is no percent to say.
 				The pointer, or a finger held down and moved, finds points by strips worked out from where the data puts them
 				(<code>Scale.strips</code>), not where the line is drawn, so a gliding line doesn't move them.
 			</p>
@@ -539,6 +542,7 @@ view! = |_|
 						<tr><td><code>--chart-heat-low</code>, <code>--chart-heat-high</code></td><td>A heatmap's colours at zero and at the greatest value.</td></tr>
 						<tr><td><code>--chart-fill</code>, <code>--chart-stroke</code>, <code>--chart-stroke-width</code>, <code>--chart-outline</code></td><td>The marks' fill opacity (a stacked area chart's bands 0.3 unless set) and outline. With <code>--chart-outline: 1</code>, a slice or a part is outlined in its own colour instead of the surface's.</td></tr>
 						<tr><td><code>--chart-radius</code>, <code>--chart-dot</code>, <code>--chart-line-width</code>, <code>--chart-area</code></td><td>Bars' rounded corners, dots' radius, lines' width, and the shading under a line (0 for none).</td></tr>
+						<tr><td><code>--chart-span</code></td><td>The shading of a stretch dragged over on a line chart, in the line's colour (0.14 of it).</td></tr>
 						<tr><td><code>--chart-grid</code>, <code>--chart-grid-dash</code>, <code>--chart-axis</code>, <code>--chart-muted</code></td><td>The grid and its dashes, the axis, and the text of ticks and labels.</td></tr>
 						<tr><td><code>--chart-surface</code>, <code>--chart-font</code>, <code>--chart-font-size</code>, <code>--chart-glow</code></td><td>The background behind the marks (it shows in the gaps between slices and parts), the font, its size (12px of a chart 640 wide, which shrinks with it: a chart as wide as a phone wants about 20px), and a <code>filter</code> on the marks (Neon's <code>drop-shadow</code>).</td></tr>
 					</tbody>
@@ -563,7 +567,7 @@ view! = |_|
 						<tr><td><code>Ease</code></td><td><code>toward(from, to, ms, close)</code>, one frame's step of a glide (a fifth of the way in a 16 ms frame, all of it in 80 ms or more, or once within <code>close</code>); <code>share(ms)</code>, that share</td></tr>
 						<tr><td><code>Glide</code></td><td>a chart over time on its way to more points, or fewer: <code>together(was, now)</code>, the <code>x</code>s of both, each once; <code>spots(xs, places)</code>, where each place is among a line's points, and <code>value(values, spot)</code>, the line's value there (<code>Err(Outside)</code> past its ends); <code>crowded(drawn, goal)</code>, whether an axis is still so much longer than it will be that its ticks would stand on each other</td></tr>
 						<tr><td><code>Keys</code></td><td><code>unique(labels)</code>, a key per label (<code>Jan#1</code> for a second <code>Jan</code>); <code>merge(was, now)</code>, the keys <code>now</code>, with each key only <code>was</code> has (one on its way out) kept after the key it followed; <code>slots(was, keys)</code>, a colour slot for each key that stays with it, each <code>{"{ name: key, value: slot }"}</code>; <code>slot_of(slots, key)</code></td></tr>
-						<tr><td><code>Pick</code></td><td>which mark someone looks at, by its key: the one the pointer is over, else the one a press kept (a second press lets go of it). <code>Pick.none</code>; <code>shown(pick)</code>, the mark to show; and what the pointer and the keyboard do: <code>over(pick, key)</code>, <code>press</code>, <code>lift</code>, <code>leave(pick)</code>, <code>focus</code>, <code>blur</code></td></tr>
+						<tr><td><code>Pick</code></td><td>which mark someone looks at, by its key: the one the pointer is over, else the one a press kept (a second press lets go of it). <code>Pick.none</code>; <code>shown(pick)</code>, the mark to show; and what the pointer and the keyboard do: <code>over(pick, key)</code>, <code>press</code>, <code>lift</code>, <code>leave(pick)</code>, <code>focus</code>, <code>blur</code>. Dragged from one mark to another, <code>span(pick)</code> is the two, kept once let go</td></tr>
 						<tr><td><code>Candles</code></td><td>what <a href="#candles">the candle chart</a> draws with: sessions as weeks and months, a range moved and zoomed, the candles' paths</td></tr>
 					</tbody>
 				</table>

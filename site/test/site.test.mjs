@@ -777,7 +777,7 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	test("charts by touch: a finger held down takes the day along, lifted it leaves it chosen, a tap keeps one and a second lets go of it, a scroll changes nothing; a candle chart held still is read along, dragged it moves", async () => {
+	test("charts by touch: a finger held down takes the day along and says what changed since where it began, lifted it leaves it chosen, a tap keeps one and a second lets go of it, a scroll changes nothing; a candle chart held still is read along, dragged it moves", async () => {
 		const page = await open("/ecosystem/charts");
 		/** The box of `selector`, brought to the middle of the screen. */
 		const box = async (selector) => {
@@ -800,11 +800,17 @@ eachEngine("the site in a browser", { skip, parallel: true }, (engine) => {
 		// The hours of a day, 0 to 23, across the plot.
 		const plot = await box(`${line} .strips`);
 		await page.touchDrag(at(plot, 4 / 23), [at(plot, 14 / 23)], { hold: 400, lift: false });
-		await says(hour, "14:00", "held and moved");
+		await says(hour, "4:00 – 14:00", "held and moved: the stretch from where it began");
+		const change = `document.querySelector("${line} .spot text").textContent`;
+		const [, from, to, percent] = (await page.eval(change)).match(/^([\d.]+k?) → ([\d.]+k?) \(([+-][\d.]+)%\)$/) ?? assert.fail(await page.eval(change));
+		const [began, ended] = [from, to].map((value) => parseFloat(value) * (value.endsWith("k") ? 1000 : 1));
+		// The values as written are rounded (1.2k), and the percent is of the data's own.
+		assert.ok(Math.abs(((ended - began) * 100) / began - Number(percent)) < Math.abs(Number(percent)) * 0.08 + 1, `${await page.eval(change)}: the change in percent`);
 		await page.lift();
-		await stays(hour, "14:00", "lifted, still chosen");
+		await stays(hour, "4:00 – 14:00", "lifted, still chosen");
+		assert.equal(await page.eval(`document.querySelector("${line} .span").classList.contains("shown")`), true, "and shaded");
 		await page.tap(at(plot, 6 / 23).x, at(plot, 6 / 23).y);
-		await says(hour, "6:00", "a tap");
+		await says(hour, "6:00", "a tap lets go of the stretch");
 		await stays(hour, "6:00", "after the tap");
 		// Chromium alone: WebDriver's touches reach a page in Gecko without its scrolling, so a swipe
 		// there is a drag to the page.
