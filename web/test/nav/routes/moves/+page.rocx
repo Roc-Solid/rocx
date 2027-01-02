@@ -1,0 +1,20 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import pf.Transition
+import ../../Generated/Paths
+
+meta = { title: "Moves", look: "moves" }
+
+## Rows that glide (`transition:move`) and name what the days' page (`days/`) names too: turned
+## round, they glide; the other page's are new as it opens (D-295).
+view! = |_| {
+	(rows!, set_rows!) = create_signal!(["1", "2", "3"])
+	<section class="moves">
+		<h1>Moves</h1>
+		<button class="turn" on:click={|| set_rows!(rows!().rev())}>Turn round</button>
+		<a class="to-days" href={Paths.moves_days}>The days</a>
+		<ol>
+			{...rows!().map(|id| <li class="thing" key={id} transition:move={Transition.glide.ms(600)}>{id}</li>)}
+		</ol>
+	</section>
+}

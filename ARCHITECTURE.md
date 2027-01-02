@@ -378,7 +378,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 
 - D-017 Web platform: effects, cleanup, timers (changed by D-171 and D-192)
 - D-029 Drag and drop in the browser (changed by D-055)
-- D-031 An element that moves glides (changed by D-055)
+- D-031 An element that moves glides (changed by D-055 and D-295)
 - D-036 A control-flow component's function child is effectful (changed by D-070, D-071 and D-169)
 - D-039 A value prop is a getter (changed by D-169)
 - D-048 Rows by index, what an element shows, and a flush that scales: virtual lists as a package (changed by D-169)
@@ -406,6 +406,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-231 A refusal reaches `<Errored>` as lines, not JSON
 - D-244 A `<textarea>`'s `value` is its field's value, written as its text
 - D-252 The app's root runs once, its reads untracked, as Solid's `render`
+- D-295 What comes with another page is new: a navigation glides nothing
 
 ### Navigation and forms
 

@@ -300,7 +300,7 @@ test("the render check (D-226): every page of the nav app, rendered from main an
 			return { redirect: error.status, headers: error.headers };
 		}
 	};
-	const pages = [["PageA", "/a"], ["PageAway", "/away"], ["PageDrafts", "/drafts"], ["PageEditor", "/editor"], ["PageGuarded", "/guarded"], ["PageNotes", "/notes"], ["PageParts", "/parts"], ["PageRoot", "/"], ["PageItemsId", "/items/7"], ["PageOnceN", "/once/1"], ["PageShopCat", "/shop/books"], ["PageShopCatItem", "/shop/books/2?color=red"]];
+	const pages = [["PageA", "/a"], ["PageAway", "/away"], ["PageDrafts", "/drafts"], ["PageEditor", "/editor"], ["PageGuarded", "/guarded"], ["PageMoves", "/moves"], ["PageMovesDays", "/moves/days"], ["PageNotes", "/notes"], ["PageParts", "/parts"], ["PageRoot", "/"], ["PageItemsId", "/items/7"], ["PageOnceN", "/once/1"], ["PageShopCat", "/shop/books"], ["PageShopCatItem", "/shop/books/2?color=red"]];
 	assert.equal(MANIFEST.filter((line, at) => at < MANIFEST.length - 1 || line !== "").length, pages.length, "a line of the manifest for each page");
 	// A chunk every page loads would be a second file for nothing: the planner puts it in main.
 	const lines = MANIFEST.slice(0, pages.length).map(ownChunks);
@@ -1214,6 +1214,39 @@ for (const root of ROOTS) eachEngine(`navigation in place, ${root.name}`, { skip
 			await tab.eval(`(async () => { const runtime = window.ready.runtime; await runtime.navigate("/a"); await runtime.navigate("/"); })()`);
 			await tab.wait("document.querySelector('.home h1') && document.getAnimations().length === 0");
 			assert.equal(await tab.eval("window.transitions"), 4);
+			assert.deepEqual(tab.errors, []);
+			assert.deepEqual(tab.console, []);
+			await tab.close();
+		} finally {
+			await site.close();
+		}
+	});
+
+	test("transition:move: what glides to its place within a page is there at once on the next, though both pages name it alike (D-295)", async () => {
+		const site = await navSite();
+		try {
+			const tab = await open(site, "/moves");
+			await tab.eval("window.glides = []; window.ready.runtime.observer = { glide: ({ key }) => window.glides.push(key) }");
+			/** A click, and what it had glide once `check` holds and two frames more have passed. */
+			const after = async (selector, check) => {
+				await tab.wait("document.getAnimations().length === 0");
+				await tab.eval("window.glides = []");
+				await tab.click(selector);
+				await tab.wait(check);
+				await tab.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+				return { glides: (await tab.eval("window.glides")).sort(), playing: await tab.eval("document.getAnimations().length") };
+			};
+			const none = { glides: [], playing: 0 };
+			assert.deepEqual(await after(".turn", "document.querySelector('.thing').textContent === '3'"), { glides: ["1", "3"], playing: 2 }, "in its page, each to its new place");
+			assert.deepEqual(await after(".to-days", "document.querySelector('.days h1')"), none, "another page's are new");
+			assert.deepEqual(await after(".put-off", "document.querySelectorAll('.later .thing').length === 2"), { glides: ["1", "2", "3"], playing: 3 }, "from one list to another of the page");
+			assert.deepEqual(await after(".to-moves", "document.querySelector('.moves h1')"), none);
+			assert.deepEqual(await after(".to-days", "document.querySelector('.days h1')"), none);
+			// Back, from where the browser keeps the page's document.
+			await tab.eval("history.back()");
+			await tab.wait("document.querySelector('.moves h1')");
+			await tab.eval("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+			assert.deepEqual(await tab.eval("[window.glides, document.getAnimations().length]"), [[], 0]);
 			assert.deepEqual(tab.errors, []);
 			assert.deepEqual(tab.console, []);
 			await tab.close();

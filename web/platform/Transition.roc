@@ -10,7 +10,8 @@
 ## put in another order, pushed by one that comes or goes; or, with a `key`, taken out of one list as
 ## an element with the same key comes into another), it glides from where it was to where it is
 ## (FLIP: its new place, played backwards from its old one). Only the pace of the transition counts
-## there (`ms`, `delay`, `easing`).
+## there (`ms`, `delay`, `easing`). Another page's elements are new, whatever their keys: a
+## navigation glides nothing from one page to the next.
 ##
 ##     <li key={card.id} transition:move={Transition.glide}>{card.title}</li>
 ##

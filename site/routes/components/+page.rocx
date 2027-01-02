@@ -1185,7 +1185,7 @@ view! = |_|
 					element (reordered, or pushed by one coming or going), it glides from its old place to its new one
 					(the FLIP technique: measured before and after). With a <code>{"key={…}"}</code>, an element is the
 					same anywhere on the page: leaving one list as it enters another, it glides between them, with no
-					in or out transition. Moving between scrolling boxes (a card into another column), it glides above
+					in or out transition. Following a link, what the next page shows is new, whatever its keys. Moving between scrolling boxes (a card into another column), it glides above
 					the page, unclipped, growing or shrinking to its new size. The
 					<a href="#actions">planner's plans</a> glide from day to day.
 				</li>

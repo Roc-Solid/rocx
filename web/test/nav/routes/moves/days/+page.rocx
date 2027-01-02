@@ -1,0 +1,27 @@
+import pf.Html
+import pf.Solid exposing [create_signal!]
+import pf.Transition
+import ../../../Generated/Paths
+
+meta = { title: "Days", look: "days" }
+
+## The same things as the page of moves lists, elsewhere and of another size, each named as it is there.
+view! = |_| {
+	(today!, set_today!) = create_signal!(["1", "2"])
+	(later!, set_later!) = create_signal!(["3"])
+	put_off! = || {
+		set_today!(["2"])
+		set_later!(["3", "1"])
+	}
+	<section class="days" style="padding-top: 160px">
+		<h1>Days</h1>
+		<button class="put-off" on:click={put_off!}>Put 1 off</button>
+		<a class="to-moves" href={Paths.moves}>The moves</a>
+		<ul class="today">
+			{...today!().map(|id| <li class="thing" key={id} transition:move={Transition.glide.ms(600)}>{id}</li>)}
+		</ul>
+		<ul class="later">
+			{...later!().map(|id| <li class="thing" key={id} transition:move={Transition.glide.ms(600)}>{id}</li>)}
+		</ul>
+	</section>
+}

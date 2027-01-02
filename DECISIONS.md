@@ -1603,7 +1603,8 @@ submissions' types (`moves : Submissions(Move, Str)`). The docs' planner needed 
 
 ## D-031 An element that moves glides
 
-**Status.** Changed by D-055 (2026-11-23: a move that resizes glides).
+**Status.** Changed by D-055 (2026-11-23: a move that resizes glides) and D-295 (2027-01-02: what comes with
+another page is new).
 
 **Context.** A card dragged from Monday's list to Tuesday's leaves one `<For>` and enters another:
 two rows, one dropped and one made, and nothing moved the eye from where it was to where it is.
@@ -19780,3 +19781,29 @@ sum in the chart's own colour beside it: a second shape to explain for one numbe
 **Reversible.** Yes: without `span!` in the two charts a drag is one mark again.
 
 **Tested.** packages/charts' expects (`Stretch`, the charts' own); the docs site's charts by touch in Chromium and Gecko.
+
+## D-295 What comes with another page is new: a navigation glides nothing
+
+**Status.** Current (2027-01-02).
+
+**Context.** An element with a `key` that comes as one with the same key goes is that one, moved (D-031): a card
+leaves Monday's list and enters Tuesday's, and glides between them. A navigation in place changes the page in one
+flush too, so the rule reached across it. In an app whose one page ranks some orders and whose next has them on a
+calendar, both lists keyed by the order's id as rows should be, a link between the two had the orders fly out of the ranking
+across the new page. Nobody had asked for it, and each list was right on its own.
+
+**Decision.** A key names an element within its page. What is made with a route's level (D-040) a navigation made in
+place of another is new, whatever went with the page before; the engine says so to each front end with what moved
+(`engine::moved`, `Moved::pairs`), so browsers and phones agree.
+
+- **What a layout keeps** across a navigation is the same element, and still glides where the page moved it. So does a list of the
+  same page whose query changed (`?days=30`): its level is kept.
+- **A page on its way out** (one whose root has a `transition:out`) gives its place to nothing that comes meanwhile.
+
+**Alternatives.** A prefix in each app's keys: every pair of pages would have to know of each other. An option to have it
+across pages: nobody asks for it, and the browser's View Transitions (D-142) are there for an app that wants a page's parts to go over into the next's.
+
+**Reversible.** Yes.
+
+**Tested.** The engine's tests (`moves.rs`); the navigation suite in Chromium and Gecko, on the paged root, the one with the
+table and the split one: within a page, across two and back. Each failed before.

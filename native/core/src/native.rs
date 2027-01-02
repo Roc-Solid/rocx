@@ -4025,7 +4025,7 @@ fn moves_after_layout(
     let moves_of = |id: u64| shown.views.get(&id).and_then(|view| view.motion.as_deref());
     let entering = engine::with(|engine| std::mem::take(&mut engine.entering));
     let leaving = engine::leaving_now();
-    let moved = engine::with(|engine| std::mem::take(&mut engine.moved));
+    let moved = engine::with(engine::moved);
     MOTION.with(|motion| {
         let mut motion = motion.borrow_mut();
         for (id, key, from, timing) in starts {
@@ -4115,7 +4115,7 @@ fn moves_after_layout(
                 OUTS.with(|outs| outs.borrow_mut().insert(token, started));
             }
         }
-        glide(shown, &mut motion, moved && !reduced);
+        glide(shown, &mut motion, &moved, reduced);
         if PAGE_PLAY.with(|play| play.replace(false))
             && let Some((old, new)) = PAGE_ANIMATIONS.with(|page| page.borrow_mut().take())
         {
@@ -4198,9 +4198,10 @@ fn play_page(shown: &Shown, motion: &mut Motion, old: &[CssAnimation], new: &[Cs
 /// `transition:move` (D-031): each view that glides and that a
 /// change of the page moved (`moved`) plays from where it was after the last render to where it is
 /// (FLIP), its size too; one with a key that came as one with the same key went glides from the
-/// other's place, plays no transition in, and the other's part goes at once. One inside another
-/// that glides moves with it. Places are on the page, as laid out.
-fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
+/// other's place, plays no transition in, and the other's part goes at once: not one that came with
+/// another page (D-295). One inside another that glides moves with it. Places are on the page, as
+/// laid out. None for less motion (`reduced`).
+fn glide(shown: &Shown, motion: &mut Motion, moved: &engine::Moved, reduced: bool) {
     let gliders: Vec<(u64, Timing, Option<String>, bool)> = shown
         .views
         .iter()
@@ -4240,7 +4241,7 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
         };
         let boxes: HashMap<u64, [f32; 4]> =
             gliders.iter().filter_map(|(id, ..)| page_box(*id).map(|place| (*id, place))).collect();
-        if moved {
+        if moved.changed && !reduced {
             let staying: std::collections::HashSet<u64> =
                 gliders.iter().filter(|glider| !glider.3).map(|glider| glider.0).collect();
             // The keyed ones that went (taken away, or on their way out): where they were.
@@ -4280,8 +4281,10 @@ fn glide(shown: &Shown, motion: &mut Motion, moved: bool) {
                         [from[0] + away[0], from[1] + away[1], from[2], from[3]]
                     }
                     None => {
+                        let pairs = node_of(*id)
+                            .is_some_and(|node| engine::with(|engine| moved.pairs(engine, node)));
                         let Some((other, from)) =
-                            key.as_ref().and_then(|key| went.get(key)).copied()
+                            key.as_ref().filter(|_| pairs).and_then(|key| went.get(key)).copied()
                         else {
                             continue;
                         };

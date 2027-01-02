@@ -41,10 +41,10 @@ mod submissions;
 mod templates;
 
 pub use motion::{
-    Leaving, Own, Spec, frame, frame_elements, frames_new, is_leaving, leaving_now,
-    leaving_token_of, left, wants_frames,
+    Leaving, Moved, Own, Spec, frame, frame_elements, frames_new, is_leaving, leaving_now,
+    leaving_token_of, left, moved, wants_frames,
 };
-use motion::{entered, keeping_inside, leave, set_transition, transitioned};
+use motion::{entered, keeping_inside, leave, nameless, set_transition, transitioned};
 pub(crate) use submissions::submission_redirected;
 pub use submissions::{
     action, app, on_submit, submission, submission_clear, submission_drop, submit,
@@ -972,7 +972,10 @@ pub struct Engine {
     keeping: bool,
     /// Whether this flush changed the page's structure (a row came, went or moved; a part switched;
     /// markup made anew): what glides is measured against the last render (D-031).
-    pub moved: bool,
+    moved: bool,
+    /// The pages (routes' levels) this flush made in place of others: what is in them is new, not
+    /// another page's moved (D-295, `motion::moved`).
+    pages: Vec<Range>,
     frames: Vec<FrameListener>,
     documents: Vec<DocumentListener>,
     /// The button a `submit` being dispatched was sent by (the platform's `before` is told it).
@@ -1159,6 +1162,7 @@ pub fn new(platform: Rc<dyn Platform>, origin: String, path: String) -> Engine {
         parts: HashMap::default(),
         keeping: false,
         moved: false,
+        pages: Vec::new(),
         frames: Vec::new(),
         documents: Vec::new(),
         submitter: None,
@@ -3169,6 +3173,8 @@ fn settle_show(id: u64, answer: String) {
             engine.moved = true;
         }
     });
+    // An `if`'s or `match`'s part (D-070, `"b"`), which belongs to the level around it, or a level.
+    let choosing_part = node.get("b").is_some();
     // What it showed goes at once, or, with transitions out in it, stays (a range of its own before
     // the <Show>'s) until they are over (D-142).
     let outs = if first { Vec::new() } else { transitioned(range, true) };
@@ -3196,12 +3202,16 @@ fn settle_show(id: u64, answer: String) {
             keeping_inside(|| dispose(old));
         }
         leave(going, outs);
+        if !choosing_part {
+            nameless(going);
+        }
     } else if let Some(old) = old {
         dispose(old);
     }
-    // What it makes is a level (D-040): a read of the location once, in it, makes it anew. An `if`'s
-    // or `match`'s part (D-070, `"b"`) belongs to the level around it.
-    let choosing_part = node.get("b").is_some();
+    // What it makes is a level (D-040): a read of the location once, in it, makes it anew.
+    if MOTION && !first && !choosing_part {
+        with(|engine| engine.pages.push(range));
+    }
     let scope = if choosing_part { scope } else { Scope { level: Some(id), ..scope } };
     let with_box = node.get("with").and_then(Value::as_u64);
     let made = if holds && let Some(with_box) = with_box {
@@ -5007,6 +5017,7 @@ pub(crate) fn remake_root() {
             "",
         );
         engine.root = Some(id);
+        engine.pages.push(range);
         id
     });
     run(root);

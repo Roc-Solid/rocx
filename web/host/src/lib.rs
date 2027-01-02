@@ -1372,10 +1372,11 @@ fn send(mut ops: Vec<u8>) {
             }
         }
         // What glides once this batch is applied: each element with a `transition:move` that is on
-        // the page, measured before and after by the page (D-031).
-        let moved = core::mem::take(&mut engine.moved);
+        // the page, measured before and after by the page (D-031), with the key it may be found by
+        // in another list (none for what came with another page, D-295).
+        let moved = engine::moved(engine);
         let first = FIRST.get();
-        if engine::MOTION && ((moved && !claiming) || first) {
+        if engine::MOTION && ((moved.changed && !claiming) || first) {
             let gliding: Vec<(NodeId, String)> = engine
                 .motions
                 .iter()
@@ -1390,7 +1391,7 @@ fn send(mut ops: Vec<u8>) {
                         out.push(',');
                     }
                     out.push_str(&format!("[{node},{spec},"));
-                    match engine.keys.get(node) {
+                    match engine.keys.get(node).filter(|_| moved.pairs(engine, *node)) {
                         Some(key) => json::quote(key, &mut out),
                         None => out.push_str("null"),
                     }

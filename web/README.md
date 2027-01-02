@@ -1970,6 +1970,9 @@ An element with a move transition glides to its new place (FLIP):
 - An element with a key (`["k",…]`, or `["ko",…]` computed) that appears in the flush as one with
   the same key went (taken away, or on its way out) is that one, moved. It glides from the other's
   box, its transition in doesn't play, and the other, if leaving, goes at once.
+- **Within a page** (D-295). What comes with another page (a route's level made anew by a navigation) is
+  new, whatever the page before named the same: two pages that list the same things by their ids show them at
+  once, each in its place. What a layout keeps across the navigation still glides where it is moved.
 - An element inside another that glides moves with it. A glide playing is stopped, and the next
   starts from where the element is seen.
 - While it glides, an element is no scroll anchor (`overflow-anchor: none`), so the browser keeps

@@ -51,5 +51,6 @@ mod holes;
 #[cfg(feature = "render")]
 mod hydration;
 mod lazy;
+mod moves;
 mod root;
 mod rows;

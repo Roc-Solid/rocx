@@ -201,6 +201,8 @@ pub enum Html {
     HoleOf(Rc<dyn Fn() -> Html>),
     /// `Html.branched`: a hole's `if` or `match` (D-070), its case's name or none, and its part.
     Branched(Rc<dyn Fn() -> Option<String>>, Rc<dyn Fn() -> Html>),
+    /// `Html.switched`: a level of the page (D-040), its route's name, and the page it makes.
+    Switched(Rc<dyn Fn() -> String>, Rc<dyn Fn() -> Html>),
     /// `Html.each`: a `.map`'s rows (D-071), given the list's id, and the fallback.
     Each(Rc<dyn Fn(u64) -> Vec<Row>>, Box<Html>),
     /// `Html.component`.
@@ -227,6 +229,8 @@ pub enum Attr {
     On(&'static str, Rc<dyn Fn()>),
     OnValue(&'static str, Rc<dyn Fn(String)>),
     Key(String),
+    /// `transition:move={…}` (D-031), `transition:out={…}` (D-142): which, its pace 250 ms.
+    Transition(&'static str),
 }
 
 /// A row of a `.map` (`Html.row!`'s record): its key, how to make it, and whether the page shows it
@@ -260,6 +264,12 @@ pub fn branched(
     made: impl Fn() -> Html + 'static,
 ) -> Html {
     Html::Branched(Rc::new(case), Rc::new(made))
+}
+
+/// What rocx writes for a route's level (D-040): `route` names the page where the app is, `made`
+/// makes it.
+pub fn level(route: impl Fn() -> String + 'static, made: impl Fn() -> Html + 'static) -> Html {
+    Html::Switched(Rc::new(route), Rc::new(made))
 }
 
 pub fn component(run: impl Fn() -> Html + 'static) -> Html {
@@ -329,6 +339,10 @@ pub fn key(id: impl Into<String>) -> Attr {
     Attr::Key(id.into())
 }
 
+pub fn transition(way: &'static str) -> Attr {
+    Attr::Transition(way)
+}
+
 /// `Html.serialize!`: the markup as the engine reads it, each computation, handler and fallback
 /// kept by it (its id in the JSON).
 pub fn serialize(node: &Html) -> String {
@@ -357,6 +371,14 @@ pub fn serialize(node: &Html) -> String {
             format!(
                 r#"{{"t":"show","b":1,"r":{},"with":{},"fallback":{{"t":"f","c":[]}}}}"#,
                 keep(move || case_json(&*case)),
+                keep(move || serialize(&made()))
+            )
+        }
+        Html::Switched(route, made) => {
+            let (route, made) = (route.clone(), made.clone());
+            format!(
+                r#"{{"t":"show","r":{},"with":{},"fallback":{{"t":"f","c":[]}}}}"#,
+                keep(move || case_json(&|| Some(route()))),
                 keep(move || serialize(&made()))
             )
         }
@@ -533,6 +555,9 @@ fn attribute(attribute: &Attr) -> String {
             format!(r#"["on",{},{}]"#, name(event), keep(run))
         }
         Attr::Key(id) => format!(r#"["k",{}]"#, json::quoted(id)),
+        Attr::Transition(way) => {
+            format!(r#"["tr",{},{{"h":[["opacity","0"]],"ms":250}}]"#, name(way))
+        }
     }
 }
 

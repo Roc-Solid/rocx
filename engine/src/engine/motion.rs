@@ -64,6 +64,56 @@ impl Spec {
     }
 }
 
+/// What a flush moved on the page, for a front end to play the glides (`transition:move`, D-031).
+#[derive(Default)]
+pub struct Moved {
+    /// Whether a row came, went or moved, a part switched or markup was made anew: what glides is
+    /// measured against the last render.
+    pub changed: bool,
+    /// The outermost nodes of each page (a route's level) that came.
+    came: HashSet<NodeId>,
+}
+
+impl Moved {
+    /// Whether an element that came may be taken for the one with its key that went, and glide from
+    /// its place. Not one that came with another page (D-295): two pages that list the same things
+    /// name them alike, and following a link moves nothing.
+    pub fn pairs(&self, engine: &Engine, node: NodeId) -> bool {
+        let mut at = (!self.came.is_empty()).then_some(node);
+        while let Some(node) = at {
+            if self.came.contains(&node) {
+                return false;
+            }
+            at = engine.dom.nodes.get(node).and_then(|node| node.parent());
+        }
+        true
+    }
+}
+
+/// What moved since a front end last asked.
+pub fn moved(engine: &mut Engine) -> Moved {
+    let pages = core::mem::take(&mut engine.pages);
+    Moved {
+        changed: core::mem::take(&mut engine.moved),
+        came: pages
+            .into_iter()
+            .filter(|page| !engine.dom.is_gone(page.start))
+            .flat_map(|page| engine.dom.inside(page))
+            .collect(),
+    }
+}
+
+/// A page on its way out (a level with transitions out at its root): what is in it gives its place
+/// to none that comes meanwhile (D-295).
+pub(super) fn nameless(page: Range) {
+    with(|engine| {
+        let gone = Moved { changed: true, came: engine.dom.inside(page).into_iter().collect() };
+        let mut keys = core::mem::take(&mut engine.keys);
+        keys.retain(|&node, _| gone.pairs(engine, node));
+        engine.keys = keys;
+    });
+}
+
 /// A part on its way out (`leave`): its range, kept where it was until the transitions out of the
 /// elements in it are over (`left`), and those elements.
 pub struct Leaving {
