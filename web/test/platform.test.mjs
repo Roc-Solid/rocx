@@ -1603,8 +1603,10 @@ window.hydrated = true;
 			await tab.wait("document.querySelector('.rang').textContent === '1'");
 			assert.equal(await timers(), 0);
 			assert.equal(await kept(), idle, "a timeout's handler, let go of once it has run");
-			await tab.click(".ring");
-			await tab.click(".call-off");
+			// Both from the page, the second once the first is handled: two of the driver's clicks can take
+			// longer than the 60 ms it rings after.
+			await tab.eval(`(async () => { document.querySelector(".ring").click(); await new Promise((done) => setTimeout(done)); document.querySelector(".call-off").click(); })()`);
+			assert.equal(await timers(), 0, "called off");
 			await sleep(150);
 			assert.equal(await number(".rang"), 1, "called off: it never rang");
 			assert.equal(await kept(), idle);
