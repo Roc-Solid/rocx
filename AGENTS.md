@@ -56,6 +56,8 @@ first.
 - `rocx check` checks the dev build, so a miscompile can show up only in optimised builds. Run
   `just examples-release` before a pin bump, and after any change that could behave differently
   under `--opt=speed`.
+- A pin bump whose glue is the same (`just glue-check`) reaches the Android apps already installed (D-296). Before
+  it lands, take an update built with the new compiler on an app built with the old one, on an emulator.
 - `.tools/roc-active` is one link shared by every worktree that links `.tools`, so `just setup` in
   one worktree switches the compiler for all of them. To try another compiler, give your worktree
   its own `.tools`.

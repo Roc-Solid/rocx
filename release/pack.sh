@@ -173,6 +173,7 @@ trap 'rm -rf "$tmp"' EXIT
 	echo native/android/app/rules.pro
 	echo native/android/app/src/dev/rocx/phone/Calls.kt
 	echo engine/src/hosted.rs
+	echo engine/src/roc_platform_abi.rs
 } > "$tmp/files"
 
 echo "release/pack.sh: NOTICES" >&2

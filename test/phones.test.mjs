@@ -6,7 +6,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { makeRelease } from "./release.mjs";
@@ -175,6 +175,36 @@ test("rocx build --android --updates and --update: where the app finds its updat
 	assert.equal(later.status, 0, later.said);
 	assert.match(later.stderr, /phone: routes\/\+page\.rocx: newer than first/);
 	assert.doesNotMatch(later.stderr, /installed so far/);
+
+	// A newer compiler reaches the installed apps (D-296), until what an app shares with its host lies
+	// in memory another way, which the platform's glue says. One that can't be read is said, not passed over.
+	const hostWith = (name) => {
+		const made = build(["--android", "--update", "--opt", "dev", "--host-only", "--out", s.at(name)]);
+		assert.equal(made.status, 0, made.said);
+		return readdirSync(s.at(name)).filter((each) => each.startsWith("android-"));
+	};
+	const active = s.at("rocx/.tools/roc-active");
+	const real = realpathSync(active);
+	rmSync(active);
+	writeFileSync(active, `#!/bin/sh\n[ "$1" = version ] && echo "Roc compiler version newer" && exit\nexec "${real}" "$@"\n`, { mode: 0o755 });
+	assert.deepEqual(hostWith("newer-compiler"), [host]);
+	rmSync(active);
+	symlinkSync(real, active);
+	const engine = s.at("rocx/engine");
+	const glue = join(engine, "src/roc_platform_abi.rs");
+	rmSync(engine);
+	cpSync(join(root, "engine"), engine, { recursive: true, filter: (from) => !/\/target$/.test(from) });
+	const written = readFileSync(glue, "utf8");
+	writeFileSync(glue, `${written}// Str: another layout\n`);
+	const [laid] = hostWith("other-glue");
+	assert.match(laid, /^android-[0-9a-f]{16}$/);
+	assert.notEqual(laid, host);
+	rmSync(glue);
+	const unread = build(["--android", "--update", "--opt", "dev", "--host-only", "--out", s.at("no-glue")]);
+	assert.equal(unread.status, 1, unread.said);
+	assert.match(unread.stderr, /what an update needs of the app is read from .*roc_platform_abi\.rs, which can't be read/);
+	rmSync(engine, { recursive: true });
+	symlinkSync(join(root, "engine"), engine);
 
 	// Other Kotlin in android/ is another host: an update can't bring it, which is said once.
 	s.put("Acme App/android/Upload.kt", 'package dev.acme.app\n\nobject Upload : ElementHalf("image-upload") {\n\t// changed\n}\n');
@@ -425,7 +455,7 @@ test("an installed rocx: an APK, an update and the dev client with no Rust and n
 				const made = s.run(own, ["self-build", ...args, "--output", join(dir, "native")]);
 				assert.equal(made.status, 0, made.said);
 			}
-			for (const file of ["native/android/app/AndroidManifest.xml", "native/android/app/rules.pro", "native/android/app/src/dev/rocx/phone/Calls.kt", "engine/src/hosted.rs"]) {
+			for (const file of ["native/android/app/AndroidManifest.xml", "native/android/app/rules.pro", "native/android/app/src/dev/rocx/phone/Calls.kt", "engine/src/hosted.rs", "engine/src/roc_platform_abi.rs"]) {
 				mkdirSync(dirname(join(dir, file)), { recursive: true });
 				copyFileSync(join(root, file), join(dir, file));
 			}

@@ -602,7 +602,7 @@ Found by running every example and sample on 2026-12-28 (each seen happen; none 
   its cells alike), where a browser sizes them by what they hold: a heading that has room in a browser
   can wrap on a phone (Rack's score sheet, in Polish), and `vertical-align` isn't read there.
 - **A fix in the phone's shell alone reaches no installed Android app** (D-268, D-275; seen 2026-12-27): the
-  host's id is made from the platform, `hosted.rs`, `Calls.kt` and the app's own `android/`, not from the
+  host's id is made from the platform and its glue, `hosted.rs`, `Calls.kt` and the app's own `android/`, not from the
   rest of `native/android` or from `native/core` (a layout's fix, say), so the installed app sees the same
   host with a new module and offers a restart, which brings the module and not the shell. It offers the new download only when something of the app's
   `android/` changed too. The shell's files in the id would announce every shell change: say which ones should.

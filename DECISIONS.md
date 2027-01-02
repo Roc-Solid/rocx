@@ -18675,8 +18675,9 @@ without Xcode. Nor on a phone in the hand.
 
 ## D-268 An Android app takes updates over the air: signed files at an address its build names
 
-**Status.** Changed by D-275 (2026-12-27: an app hears that a newer one must be installed) and D-283
-(2026-12-27: the page asks whether an update waits, and listens to no stream).
+**Status.** Changed by D-275 (2026-12-27: an app hears that a newer one must be installed), D-283
+(2026-12-27: the page asks whether an update waits, and listens to no stream) and D-296 (2027-01-02: a newer
+compiler alone is no other host).
 
 **Context.** Since D-267 an app's Roc is a module that the phone's host runs, so an installed app could
 start a newer one. The maintainer wanted the app to know an address where its newest version is, which the
@@ -19807,3 +19808,30 @@ across pages: nobody asks for it, and the browser's View Transitions (D-142) are
 
 **Tested.** The engine's tests (`moves.rs`); the navigation suite in Chromium and Gecko, on the paged root, the one with the
 table and the split one: within a page, across two and back. Each failed before.
+
+## D-296 A newer compiler alone asks nobody to install an Android app again
+
+**Status.** Current (2027-01-02).
+
+**Context.** An installed app takes only updates made for its host (D-268), and the host took in the Roc compiler's version,
+since a module built by another compiler might lay out otherwise what it shares with the phone's half. The pin moved four times
+in the five days after updates came, to follow upstream, and each time every installed app had to be downloaded
+anew, for the same layouts: the glue hadn't changed since.
+
+**Decision.** The host takes in the platform's glue (`engine/src/roc_platform_abi.rs`) in place of the version. That is where
+the compiler says how each value an app and its host share lies in memory, which is counted and how it is let go of, and
+what the phone's half is compiled with, so the two can't disagree without it changing. `just glue-check` (CI) keeps
+it the pin's. An installed rocx carries the file. One of the files the host is made from that can't be read stops the
+build; before, it was passed over, and two hosts that differ could have had one name.
+
+**What the glue doesn't say.** How a function of the app's is called (its closure's layout is there, the calling convention
+is wasm's), or a symbol a newer compiler asks of its host: the phone refuses a module that imports what it hasn't, and goes
+back to the one before. So a pin bump tries one update made by the new compiler on an app made by the old (AGENTS.md).
+
+**Costs.** One more install, as this changes the host itself. A reworded comment in the glue asks for one too.
+
+**Reversible.** Yes, at the same price.
+
+**Tested.** The phones' tests: a compiler that says another version, another glue, none. On an Android 17 emulator,
+examples/pomodoro built with the pin before this one (5884cd2923) took an update built with this one (0b0b3a5d2c) from a file
+server, started it at the next start, and ran its timer.

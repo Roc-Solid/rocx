@@ -643,7 +643,7 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-162 An `<img>` of an SVG file on a phone: drawn by the host as an `svg` view, as a document of its own
 - D-165 The phones speak HTTPS (rustls, the phone's own certificate check) and gzip
 - D-267 On the phones the app's Roc is a WebAssembly module, run by an interpreter under the native engine (changed by D-279)
-- D-268 An Android app takes updates over the air: signed files at an address its build names (changed by D-275 and D-283)
+- D-268 An Android app takes updates over the air: signed files at an address its build names (changed by D-275, D-283 and D-296)
 - D-269 One file says what an app is on both phones: `mobile.properties`
 - D-272 A phone's app has a version, and an APK is signed with the app's own key
 - D-275 An app that no update can reach is told that a newer one is there (changed by D-283)
@@ -651,5 +651,6 @@ spike's record, behind D-158, is `spike/one-runtime/REPORT.md` and `MERGE.md`.
 - D-277 An installed rocx builds Android apps: a release carries the phones' half built (changed by D-279)
 - D-278 An app bundle for Google Play is an APK's parts in another zip: `rocx build --android --aab`
 - D-282 An installed app keeps its own stylesheets under a newer server
+- D-296 A newer compiler alone asks nobody to install an Android app again
 
 <!-- end of the decisions index -->

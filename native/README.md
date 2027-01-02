@@ -417,7 +417,9 @@ without one prints a new key to keep.
 ```
 
 - **The host** is `android-` and a hash of web/platform's header and `Host.roc`, `engine/src/hosted.rs`, what
-  the shell answers (`Calls.kt`), the Roc compiler's version and the Kotlin in the app's `android/`. An APK looks only under its own, so an
+  the shell answers (`Calls.kt`), the Kotlin in the app's `android/`, and how the Roc compiler lays out what an app
+  and its host share, as it says in the platform's glue (`engine/src/roc_platform_abi.rs`). So a newer compiler with
+  the same glue makes updates the installed apps take (D-296). An APK looks only under its own, so an
   update made after one of those changed is passed over by the apps installed before it; earlier hosts'
   folders stay beside it.
 - **A newer app** (D-275). An APK also reads `android/latest.txt`: a newer version there, for another host, is

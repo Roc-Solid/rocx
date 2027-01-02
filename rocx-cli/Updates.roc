@@ -67,25 +67,27 @@ Updates := [].{
 	number! : () => U64
 	number! = || Time.now_ns!() // 1_000_000_000
 
-	## The host an app's module needs: Android's, of this platform, engine and compiler, with what
-	## the shell answers (`Calls.kt`: a module asking for more would go unanswered) and the app's own
+	## The host an app's module needs: Android's, of this platform and engine, with what the shell
+	## answers (`Calls.kt`: a module asking for more would go unanswered) and the app's own
 	## Kotlin, which an update can't bring. The same for a build and its later updates until
 	## one of those changes: then the app is installed again.
-	host! : { rocx : Str, roc : Str, dir : Str } => Str
+	##
+	## Of the Roc compiler it takes what an app and its host share: how each value between them lies in
+	## memory and is let go of, which the compiler says in the platform's glue (`roc_platform_abi.rs`,
+	## what the host is built with; `just glue-check` keeps it the pin's). So a newer compiler that
+	## says the same there reaches the installed apps (D-296).
+	host! : { rocx : Str, dir : Str } => Try(Str, [Failed(Str)])
 	host! = |of| {
-		version =
-			match Cmd.new(of.roc).args(["version"]).output!() {
-				Ok(ran) => Text.trim(ran.stdout)
-				Err(_) => "unknown"
-			}
-		shared = [["web", "platform", "main.roc"], ["web", "platform", "Host.roc"], ["engine", "src", "hosted.rs"], ["native", "android", "app", "src", "dev", "rocx", "phone", "Calls.kt"]].map(|path| Fs.join([of.rocx].concat(path)))
+		shared = [["web", "platform", "main.roc"], ["web", "platform", "Host.roc"], ["engine", "src", "roc_platform_abi.rs"], ["engine", "src", "hosted.rs"], ["native", "android", "app", "src", "dev", "rocx", "phone", "Calls.kt"]].map(|path| Fs.join([of.rocx].concat(path)))
 		own = Android.kotlin_files!(Fs.join([of.dir, "android"]))
 		# And where an app's wasm is in what runs it, which the phone's half was linked around.
-		var $said = [version, Wasm.layout!()]
+		var $said = [Wasm.layout!()]
 		for file in shared.concat(own) {
-			$said = $said.append(Fs.read_or_empty!(file))
+			# Left out without a word, one that is missing would let an app take an update it can't run.
+			text = Fs.read!(file).map_err(|_| Failed("what an update needs of the app is read from ${file}, which can't be read"))?
+			$said = $said.append(text)
 		}
-		"android-${Text.cut(Crypto.SHA256.hash(Str.join_with($said, "\u(0)").to_utf8()).to_hex().to_utf8(), 0, 16)}"
+		Ok("android-${Text.cut(Crypto.SHA256.hash(Str.join_with($said, "\u(0)").to_utf8()).to_hex().to_utf8(), 0, 16)}")
 	}
 
 	## Whether the updates in `out` are all of other hosts, so that no app installed from an earlier build takes
